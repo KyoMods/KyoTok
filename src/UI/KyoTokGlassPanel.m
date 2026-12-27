@@ -1,0 +1,988 @@
+#import "KyoTokUIPrivate.h"
+
+@interface KyoTokFloatingToggle : KyoTokGlassCircleButton
+@property (nonatomic, weak) KyoTokGlassPanel *panel;
+@end
+
+@implementation KyoTokFloatingToggle
+
+- (instancetype)init {
+    self = [super initWithSymbol:@"slider.horizontal.3" pointSize:16.5 label:@"Открыть KyoTok"];
+    if (!self) return nil;
+    [self addTarget:self action:@selector(openPanel) forControlEvents:UIControlEventTouchUpInside];
+    return self;
+}
+
+- (void)openPanel {
+    [self.panel setVisible:YES animated:YES];
+}
+
+@end
+
+static KyoTokOverlayWindow *KyoTokSharedOverlayWindow = nil;
+static BOOL KyoTokPendingPresent = NO;
+static __weak UIView *KyoTokActiveToastView = nil;
+static NSUInteger KyoTokToastGeneration = 0;
+
+@implementation KyoTokGlassPanel
+
++ (void)install {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self installAttempt:0];
+    });
+}
+
++ (void)present {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        KyoTokGlassPanel *panel = [self installedPanel];
+        if (!panel) {
+            KyoTokPendingPresent = YES;
+            [self installAttempt:0];
+            return;
+        }
+        [panel setVisible:YES animated:YES];
+    });
+}
+
++ (void)dismiss {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        KyoTokPendingPresent = NO;
+        KyoTokGlassPanel *panel = [self installedPanel];
+        if (panel) {
+            [panel setVisible:NO animated:YES];
+        }
+    });
+}
+
++ (void)showToast:(NSString *)message {
+    if (!message.length) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!KyoTokSharedOverlayWindow) return;
+        UIView *host = KyoTokSharedOverlayWindow.rootViewController.view;
+        if (!host) return;
+
+        [KyoTokActiveToastView removeFromSuperview];
+        NSUInteger gen = ++KyoTokToastGeneration;
+
+        UIVisualEffect *effect = KyoTokFloatingGlassEffect(NO);
+        UIView *toast = nil;
+        UIView *content = nil;
+        if (effect) {
+            UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThickMaterialDark]];
+            ev.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+            UIView *scrim = [[UIView alloc] initWithFrame:ev.contentView.bounds];
+            scrim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            scrim.backgroundColor = [UIColor colorWithWhite:0.04 alpha:0.35];
+            scrim.userInteractionEnabled = NO;
+            [ev.contentView addSubview:scrim];
+            toast = ev;
+            content = ev.contentView;
+        } else {
+            UIView *solid = [[UIView alloc] initWithFrame:CGRectZero];
+            solid.backgroundColor = [UIColor colorWithRed:0.14 green:0.145 blue:0.16 alpha:0.96];
+            toast = solid;
+            content = solid;
+        }
+        toast.layer.cornerCurve = kCACornerCurveContinuous;
+        toast.layer.cornerRadius = 18.0;
+        toast.layer.borderWidth = 0.5;
+        toast.layer.borderColor = KyoTokCardBorderColor().CGColor;
+        toast.clipsToBounds = YES;
+        toast.userInteractionEnabled = NO;
+        toast.alpha = 0.0;
+        toast.transform = KyoTokReduceMotion()
+            ? CGAffineTransformIdentity
+            : CGAffineTransformConcat(CGAffineTransformMakeScale(0.95, 0.95),
+                                      CGAffineTransformMakeTranslation(0.0, -8.0));
+        toast.translatesAutoresizingMaskIntoConstraints = NO;
+
+        UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
+        label.text = message;
+        label.font = KyoTokRoundedFont(13.5, UIFontWeightSemibold);
+        label.textColor = KyoTokTextPrimary();
+        label.textAlignment = NSTextAlignmentCenter;
+        label.userInteractionEnabled = NO;
+        label.translatesAutoresizingMaskIntoConstraints = NO;
+        [content addSubview:label];
+
+        [host addSubview:toast];
+        KyoTokActiveToastView = toast;
+
+        [NSLayoutConstraint activateConstraints:@[
+            [toast.bottomAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.bottomAnchor constant:-76.0],
+            [toast.centerXAnchor constraintEqualToAnchor:host.centerXAnchor],
+            [toast.heightAnchor constraintEqualToConstant:36.0],
+            [toast.widthAnchor constraintLessThanOrEqualToAnchor:host.widthAnchor constant:-32.0],
+
+            [label.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:16.0],
+            [label.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-16.0],
+            [label.centerYAnchor constraintEqualToAnchor:content.centerYAnchor],
+        ]];
+
+        if (KyoTokReduceMotion()) {
+            [UIView animateWithDuration:0.14 animations:^{
+                toast.alpha = 1.0;
+            }];
+        } else {
+            UIViewPropertyAnimator *inAnim =
+                [[UIViewPropertyAnimator alloc] initWithDuration:0.0
+                                                timingParameters:KyoTokSpringTiming(0.88, 0.22)];
+            [inAnim addAnimations:^{
+                toast.alpha = 1.0;
+                toast.transform = CGAffineTransformIdentity;
+            }];
+            [inAnim startAnimation];
+        }
+
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.8 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (gen != KyoTokToastGeneration) return;
+            if (KyoTokReduceMotion()) {
+                [UIView animateWithDuration:0.15 animations:^{
+                    toast.alpha = 0.0;
+                } completion:^(BOOL finished) {
+                    [toast removeFromSuperview];
+                }];
+            } else {
+                UIViewPropertyAnimator *outAnim =
+                    [[UIViewPropertyAnimator alloc] initWithDuration:0.18
+                                                    timingParameters:KyoTokEaseOutTiming()];
+                [outAnim addAnimations:^{
+                    toast.alpha = 0.0;
+                    toast.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.96, 0.96),
+                                                              CGAffineTransformMakeTranslation(0.0, -6.0));
+                }];
+                [outAnim addCompletion:^(UIViewAnimatingPosition finalPosition) {
+                    [toast removeFromSuperview];
+                }];
+                [outAnim startAnimation];
+            }
+        });
+    });
+}
+
++ (KyoTokGlassPanel *)installedPanel {
+    if (!KyoTokSharedOverlayWindow) return nil;
+    UIView *root = KyoTokSharedOverlayWindow.rootViewController.view;
+    for (UIView *view in root.subviews) {
+        if ([view isKindOfClass:[KyoTokGlassPanel class]]) {
+            return (KyoTokGlassPanel *)view;
+        }
+    }
+    return nil;
+}
+
++ (void)installAttempt:(NSInteger)attempt {
+    if (KyoTokSharedOverlayWindow) {
+        if (KyoTokPendingPresent) {
+            KyoTokPendingPresent = NO;
+            [[self installedPanel] setVisible:YES animated:YES];
+        }
+        return;
+    }
+
+    UIWindow *host = nil;
+    UIWindowScene *scene = nil;
+    for (UIScene *candidate in UIApplication.sharedApplication.connectedScenes) {
+        if (![candidate isKindOfClass:[UIWindowScene class]]) continue;
+        UIWindowScene *windowScene = (UIWindowScene *)candidate;
+        for (UIWindow *window in windowScene.windows) {
+            if (!window.hidden && window.rootViewController &&
+                ![window.rootViewController isKindOfClass:[KyoTokOverlayController class]]) {
+                host = window;
+                scene = windowScene;
+                break;
+            }
+        }
+        if (host) break;
+    }
+    if (!host || !scene) {
+        if (attempt < 60) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                [self installAttempt:attempt + 1];
+            });
+        }
+        return;
+    }
+
+    KyoTokOverlayController *root = [[KyoTokOverlayController alloc] init];
+    KyoTokOverlayWindow *overlay = [[KyoTokOverlayWindow alloc] initWithWindowScene:scene];
+    overlay.rootViewController = root;
+    overlay.windowLevel = UIWindowLevelAlert + 1.0;
+    overlay.backgroundColor = [UIColor clearColor];
+    overlay.hidden = NO;
+    KyoTokSharedOverlayWindow = overlay;
+
+    KyoTokGlassPanel *panel = [[KyoTokGlassPanel alloc] initWithFrame:overlay.bounds];
+    panel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    panel.hidden = YES;
+    panel.alpha = 0.0;
+    panel.panelVisible = NO;
+    [panel.bannerView setAnimating:NO];
+    [root.view addSubview:panel];
+
+    KyoTokPetView *overlayPet = [[KyoTokPetView alloc] initWithMode:KyoTokPetModeOverlay];
+    panel.overlayPetView = overlayPet;
+    [root.view insertSubview:overlayPet belowSubview:panel];
+    [overlayPet setRunning:YES];
+
+    KyoTokFloatingToggle *toggle = [[KyoTokFloatingToggle alloc] init];
+    toggle.translatesAutoresizingMaskIntoConstraints = NO;
+    toggle.panel = panel;
+    toggle.hidden = YES;
+    toggle.alpha = 0.0;
+    toggle.userInteractionEnabled = NO;
+    panel.floatingToggle = toggle;
+    [root.view addSubview:toggle];
+    [NSLayoutConstraint activateConstraints:@[
+        [toggle.topAnchor constraintEqualToAnchor:root.view.safeAreaLayoutGuide.topAnchor constant:8.0],
+        [toggle.trailingAnchor constraintEqualToAnchor:root.view.safeAreaLayoutGuide.trailingAnchor constant:-16.0],
+        [toggle.widthAnchor constraintEqualToConstant:38.0],
+        [toggle.heightAnchor constraintEqualToConstant:38.0],
+    ]];
+
+    if (KyoTokPendingPresent) {
+        KyoTokPendingPresent = NO;
+        [panel setVisible:YES animated:YES];
+    }
+    os_log(OS_LOG_DEFAULT, "KyoTok panel installed");
+}
+
+- (void)setVisible:(BOOL)visible animated:(BOOL)animated {
+    BOOL interrupting = (self.panelAnimator != nil);
+    if (self.panelAnimator) {
+        [self.panelAnimator stopAnimation:YES];
+        self.panelAnimator = nil;
+    }
+
+    self.panelVisible = visible;
+    BOOL snowEnabled = [KyoTokSettings boolForKey:@"banner_snow"];
+    BOOL petEnabled = [KyoTokSettings boolForKey:@"pet_enabled"];
+    [self.bannerView setSnowVisible:snowEnabled];
+    [self.bannerView setAnimating:(visible && self.activeSectionID == nil)];
+    UIView *toggle = self.floatingToggle;
+    KyoTokPetView *overlayPet = self.overlayPetView;
+    BOOL reduced = KyoTokReduceMotion();
+
+    CGAffineTransform triggerDelta = CGAffineTransformIdentity;
+    if (!reduced && self.superview) {
+        triggerDelta = KyoTokAnchoredStartTransform(toggle, self, self.superview, 0.94, 0.14);
+    }
+
+    if (visible) {
+        BOOL wasHidden = self.hidden;
+        self.hidden = NO;
+        [overlayPet setRunning:NO];
+        if (!reduced && wasHidden && !interrupting) {
+            self.alpha = 0.0;
+            self.transform = triggerDelta;
+        }
+        if (animated && wasHidden && !self.hasPresentedOnce) {
+            self.hasPresentedOnce = YES;
+            KyoTokRunInitialCascade(self.cascadeViews);
+        }
+    } else {
+        toggle.hidden = YES;
+        toggle.userInteractionEnabled = NO;
+        overlayPet.hidden = !petEnabled;
+        [overlayPet setRunning:petEnabled];
+        [overlayPet clampToSuperviewAnimated:NO];
+        for (UIView *subview in self.subviews.copy) {
+            if ([subview isKindOfClass:[KyoTokModalPicker class]]) {
+                [subview removeFromSuperview];
+            }
+        }
+    }
+
+    void (^changes)(void) = ^{
+        self.alpha = visible ? 1.0 : 0.0;
+        self.transform = (visible || reduced) ? CGAffineTransformIdentity : triggerDelta;
+        toggle.alpha = 0.0;
+        toggle.transform = CGAffineTransformIdentity;
+        overlayPet.alpha = (!visible && petEnabled) ? 1.0 : 0.0;
+    };
+    void (^completion)(UIViewAnimatingPosition) = ^(UIViewAnimatingPosition pos) {
+        self.panelAnimator = nil;
+        if (self.panelVisible) {
+            toggle.hidden = YES;
+            overlayPet.hidden = YES;
+            self.transform = CGAffineTransformIdentity;
+        } else {
+            self.hidden = YES;
+            self.transform = CGAffineTransformIdentity;
+            if (self.activeSectionID != nil) {
+                self.activeSectionID = nil;
+                [self updateTopBarForSectionAnimated:NO];
+                [self rebuildContent];
+            }
+        }
+    };
+
+    if (animated) {
+        if (reduced) {
+            UIViewPropertyAnimator *anim =
+                [[UIViewPropertyAnimator alloc] initWithDuration:0.15
+                                                           curve:UIViewAnimationCurveEaseOut
+                                                      animations:changes];
+            [anim addCompletion:completion];
+            self.panelAnimator = anim;
+            [anim startAnimation];
+        } else {
+            UISpringTimingParameters *spring = visible
+                ? KyoTokSpringTiming(0.88, 0.30)
+                : KyoTokSpringTiming(0.96, 0.22);
+            UIViewPropertyAnimator *anim =
+                [[UIViewPropertyAnimator alloc] initWithDuration:0.0 timingParameters:spring];
+            [anim addAnimations:changes];
+            [anim addCompletion:completion];
+            self.panelAnimator = anim;
+            [anim startAnimation];
+        }
+    } else {
+        changes();
+        completion(UIViewAnimatingPositionEnd);
+    }
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    [self buildGlass];
+    [self buildScrollLayout];
+    [self buildTopBarButtons];
+    [self rebuildContent];
+    UIPanGestureRecognizer *swipeBack =
+        [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleSwipeBackPan:)];
+    swipeBack.maximumNumberOfTouches = 1;
+    swipeBack.cancelsTouchesInView = YES;
+    swipeBack.delegate = self;
+    [self addGestureRecognizer:swipeBack];
+    self.swipeBackPan = swipeBack;
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(handleSettingsNotification:)
+                                               name:KyoTokSettingsDidChangeNotification
+                                             object:nil];
+    return self;
+}
+
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+}
+
+- (void)handleSettingsNotification:(NSNotification *)note {
+    NSString *changed = note.userInfo[KyoTokChangedSettingKey];
+    BOOL snowEnabled = [KyoTokSettings boolForKey:@"banner_snow"];
+    BOOL petEnabled = [KyoTokSettings boolForKey:@"pet_enabled"];
+    [self.bannerView setSnowVisible:snowEnabled];
+    [self.bannerView setAnimating:(self.panelVisible && self.activeSectionID == nil)];
+    if (!self.panelVisible) {
+        self.overlayPetView.hidden = !petEnabled;
+        self.overlayPetView.alpha = petEnabled ? 1.0 : 0.0;
+        [self.overlayPetView setRunning:petEnabled];
+    }
+    if (self.activeSectionID == nil && changed.length > 0 &&
+        ![changed isEqualToString:@"__reset__"] &&
+        ![changed isEqualToString:@"accent_color"]) {
+        [self refreshHomeSectionCounts];
+        return;
+    }
+    if ([changed hasPrefix:@"tabGlass_"]) {
+        [self.tabGlassPreview refreshAnimated:YES];
+        if ([changed isEqualToString:@"tabGlass_pill"] && [self.activeSectionID isEqualToString:@"tabbar_glass"]) {
+            BOOL pillOn = [KyoTokSettings tabGlassPillEnabled];
+            self.pillAlphaRowView.userInteractionEnabled = pillOn;
+            [UIView animateWithDuration:0.20 animations:^{
+                self.pillAlphaRowView.alpha = pillOn ? 1.0 : 0.42;
+            }];
+            return;
+        }
+        if ([changed isEqualToString:@"tabGlass_style"] ||
+            [changed isEqualToString:@"tabGlass_theme"] ||
+            [changed isEqualToString:@"tabGlass_tint"] ||
+            [changed isEqualToString:@"tabGlass_reset"]) {
+            if ([self.activeSectionID isEqualToString:@"tabbar_glass"] ||
+                [self.activeSectionID isEqualToString:@"appearance"]) {
+                [self rebuildContent];
+            }
+        }
+        return;
+    }
+    if ([changed isEqualToString:@"__reset__"] ||
+        [changed isEqualToString:@"accent_color"] ||
+        (([changed isEqualToString:@"pet_id"] ||
+          [changed isEqualToString:@"avatar_shape"] ||
+          [changed isEqualToString:@"app_icon"] ||
+          [changed isEqualToString:@"liquid_glass_tabbar"] ||
+          [changed isEqualToString:@"tabbar_matte_blur"]) &&
+         ([self.activeSectionID isEqualToString:@"appearance"] ||
+          [self.activeSectionID isEqualToString:@"tabbar_glass"])) ||
+        (([changed isEqualToString:@"exp_glass_panels"] ||
+          [changed hasPrefix:@"lg_"]) &&
+         [self.activeSectionID isEqualToString:@"experimental"]) ||
+        ([changed isEqualToString:@"region_code"] && [self.activeSectionID isEqualToString:@"privacy"]) ||
+        ([changed isEqualToString:@"playback_rate"] && [self.activeSectionID isEqualToString:@"player"])) {
+        [self rebuildContent];
+    }
+}
+
+- (void)refreshHomeSectionCounts {
+    UIColor *accent = KyoTokAccentColor();
+    UIColor *muted = KyoTokTextMuted();
+    for (NSString *sectionID in self.sectionRowsByID) {
+        KyoTokNavRow *row = self.sectionRowsByID[sectionID];
+        NSArray<KyoTokSettingItem *> *secItems = [KyoTokSettings itemsForSectionID:sectionID];
+        NSUInteger activeCount = 0;
+        for (KyoTokSettingItem *item in secItems) {
+            if ([KyoTokSettings boolForKey:item.identifier]) activeCount++;
+        }
+        BOOL hasActive = (activeCount > 0);
+        NSString *badge = secItems.count > 0
+            ? [NSString stringWithFormat:@"%lu/%lu", (unsigned long)activeCount, (unsigned long)secItems.count]
+            : @"";
+        row.valueLabel.text = badge;
+        row.valueLabel.textColor = hasActive ? accent : muted;
+        row.iconView.tintColor = hasActive ? accent : [UIColor colorWithWhite:1.0 alpha:0.80];
+        row.accessibilityValue = badge;
+    }
+}
+
+- (void)buildGlass {
+    UIVisualEffect *effect = KyoTokBackdropGlassEffect();
+    if (effect) {
+        self.glassView = [[UIVisualEffectView alloc] initWithEffect:effect];
+        self.glassView.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        self.glassView.frame = self.bounds;
+        self.glassView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        self.glassView.clipsToBounds = YES;
+        // Tint inside contentView instead of UIVisualEffectView.backgroundColor so blur compositing stays intact.
+        UIView *scrim = [[UIView alloc] initWithFrame:self.glassView.contentView.bounds];
+        scrim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        scrim.backgroundColor = [UIColor colorWithRed:0.035 green:0.04 blue:0.055 alpha:0.42];
+        scrim.userInteractionEnabled = NO;
+        [self.glassView.contentView addSubview:scrim];
+        [self addSubview:self.glassView];
+    } else {
+        self.backgroundColor = [UIColor colorWithRed:0.07 green:0.075 blue:0.085 alpha:0.97];
+    }
+}
+
+- (void)buildScrollLayout {
+    self.scrollView = [[KyoTokScrollView alloc] initWithFrame:self.bounds];
+    self.scrollView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.scrollView.alwaysBounceVertical = YES;
+    self.scrollView.showsVerticalScrollIndicator = NO;
+    self.scrollView.delaysContentTouches = YES;
+    self.scrollView.canCancelContentTouches = YES;
+    self.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAlways;
+    // Leave clean room for the top 38pt floating buttons below safe area.
+    self.scrollView.contentInset = UIEdgeInsetsMake(54.0, 0.0, 28.0, 0.0);
+    [self addSubview:self.scrollView];
+
+    self.contentStack = [[UIStackView alloc] initWithFrame:CGRectZero];
+    self.contentStack.axis = UILayoutConstraintAxisVertical;
+    self.contentStack.spacing = 0.0;
+    self.contentStack.alignment = UIStackViewAlignmentFill;
+    self.contentStack.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.scrollView addSubview:self.contentStack];
+
+    self.contentWidthConstraint = [self.contentStack.widthAnchor constraintEqualToConstant:358.0];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.contentStack.topAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.topAnchor],
+        [self.contentStack.bottomAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.bottomAnchor],
+        [self.contentStack.centerXAnchor constraintEqualToAnchor:self.scrollView.frameLayoutGuide.centerXAnchor],
+        self.contentWidthConstraint,
+    ]];
+}
+
+- (void)buildTopBarButtons {
+    self.closeButton = [[KyoTokGlassCircleButton alloc] initWithSymbol:@"xmark" pointSize:15.0 label:@"Закрыть"];
+    self.closeButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.closeButton addTarget:self action:@selector(handleCloseTap) forControlEvents:UIControlEventTouchUpInside];
+    [self addSubview:self.closeButton];
+
+    self.addButton = [[KyoTokGlassCircleButton alloc] initWithSymbol:@"plus" pointSize:16.0 label:@"Быстрые настройки"];
+    self.addButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.addButton addTarget:self action:@selector(openQuickPicker) forControlEvents:UIControlEventTouchUpInside];
+    [self addSubview:self.addButton];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [self.closeButton.topAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.topAnchor constant:8.0],
+        [self.closeButton.leadingAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.leadingAnchor constant:16.0],
+        [self.closeButton.widthAnchor constraintEqualToConstant:38.0],
+        [self.closeButton.heightAnchor constraintEqualToConstant:38.0],
+
+        [self.addButton.topAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.topAnchor constant:8.0],
+        [self.addButton.trailingAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.trailingAnchor constant:-16.0],
+        [self.addButton.widthAnchor constraintEqualToConstant:38.0],
+        [self.addButton.heightAnchor constraintEqualToConstant:38.0],
+    ]];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (self.glassView) {
+        self.glassView.frame = self.bounds;
+    }
+    CGFloat usableWidth = MIN(MAX(260.0, self.bounds.size.width - 32.0), 560.0);
+    if (fabs(self.contentWidthConstraint.constant - usableWidth) > 0.5) {
+        self.contentWidthConstraint.constant = usableWidth;
+    }
+}
+
+- (void)handleCloseTap {
+    if ([self.activeSectionID isEqualToString:@"tabbar_glass"]) {
+        [self navigateToSectionID:@"appearance" animated:YES];
+        return;
+    }
+    if (self.activeSectionID != nil) {
+        [self navigateToSectionID:nil animated:YES];
+        return;
+    }
+    [self setVisible:NO animated:YES];
+}
+
+- (void)updateTopBarForSectionAnimated:(BOOL)animated {
+    BOOL inSection = (self.activeSectionID != nil);
+    BOOL reduced = KyoTokReduceMotion();
+    [self.closeButton setSymbol:(inSection ? @"chevron.left" : @"xmark")
+                      pointSize:(inSection ? 16.0 : 15.0)
+                          label:(inSection ? @"Назад" : @"Закрыть")
+                       animated:animated];
+    if (inSection) {
+        if (animated) {
+            UIViewPropertyAnimator *anim =
+                [[UIViewPropertyAnimator alloc] initWithDuration:(reduced ? 0.12 : 0.16)
+                                                timingParameters:KyoTokEaseOutTiming()];
+            [anim addAnimations:^{
+                self.addButton.alpha = 0.0;
+                if (!reduced) self.addButton.transform = CGAffineTransformMakeScale(0.86, 0.86);
+            }];
+            [anim addCompletion:^(UIViewAnimatingPosition pos) {
+                if (self.activeSectionID != nil) {
+                    self.addButton.hidden = YES;
+                    self.addButton.transform = CGAffineTransformIdentity;
+                }
+            }];
+            [anim startAnimation];
+        } else {
+            self.addButton.alpha = 0.0;
+            self.addButton.hidden = YES;
+            self.addButton.transform = CGAffineTransformIdentity;
+        }
+    } else {
+        self.addButton.hidden = NO;
+        if (animated) {
+            if (!reduced) self.addButton.transform = CGAffineTransformMakeScale(0.86, 0.86);
+            UIViewPropertyAnimator *anim =
+                [[UIViewPropertyAnimator alloc] initWithDuration:0.0
+                                                timingParameters:KyoTokSpringTiming(0.88, 0.22)];
+            [anim addAnimations:^{
+                self.addButton.alpha = 1.0;
+                self.addButton.transform = CGAffineTransformIdentity;
+            }];
+            [anim startAnimation];
+        } else {
+            self.addButton.alpha = 1.0;
+            self.addButton.transform = CGAffineTransformIdentity;
+        }
+    }
+}
+
+- (void)navigateToSectionID:(NSString *)sectionID animated:(BOOL)animated {
+    BOOL poppingSub = ([self.activeSectionID isEqualToString:@"tabbar_glass"] &&
+                       [sectionID isEqualToString:@"appearance"]);
+    BOOL pushing = (sectionID != nil && !poppingSub);
+    self.activeSectionID = sectionID;
+    [self updateTopBarForSectionAnimated:animated];
+    [self.bannerView setAnimating:(self.panelVisible && sectionID == nil)];
+
+    if (!animated) {
+        [self.scrollView setContentOffset:CGPointMake(0.0, -self.scrollView.adjustedContentInset.top) animated:NO];
+        [self rebuildContent];
+        return;
+    }
+
+    BOOL reduced = KyoTokReduceMotion();
+    UIView *snapshot = [self.scrollView snapshotViewAfterScreenUpdates:NO];
+    if (snapshot) {
+        snapshot.frame = self.scrollView.frame;
+        snapshot.userInteractionEnabled = NO;
+        [self insertSubview:snapshot aboveSubview:self.scrollView];
+    }
+
+    [self.scrollView setContentOffset:CGPointMake(0.0, -self.scrollView.adjustedContentInset.top) animated:NO];
+    [self rebuildContent];
+
+    if (!reduced) {
+        self.contentStack.alpha = 0.0;
+        self.contentStack.transform = CGAffineTransformMakeTranslation(pushing ? 12.0 : -12.0, 0.0);
+        UIViewPropertyAnimator *inAnim =
+            [[UIViewPropertyAnimator alloc] initWithDuration:0.18
+                                            timingParameters:KyoTokEaseOutTiming()];
+        [inAnim addAnimations:^{
+            self.contentStack.alpha = 1.0;
+            self.contentStack.transform = CGAffineTransformIdentity;
+        }];
+        [inAnim startAnimation];
+    }
+
+    if (snapshot) {
+        UIViewPropertyAnimator *outAnim =
+            [[UIViewPropertyAnimator alloc] initWithDuration:0.15
+                                            timingParameters:KyoTokEaseOutTiming()];
+        [outAnim addAnimations:^{
+            snapshot.alpha = 0.0;
+            if (!reduced) {
+                snapshot.transform = CGAffineTransformMakeTranslation(pushing ? -12.0 : 12.0, 0.0);
+            }
+        }];
+        [outAnim addCompletion:^(UIViewAnimatingPosition pos) {
+            [snapshot removeFromSuperview];
+        }];
+        [outAnim startAnimation];
+    }
+}
+
+
+#pragma mark - Swipe-back gesture & Liquid Suite actions
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    if (gestureRecognizer != self.swipeBackPan) return YES;
+    if (!self.panelVisible || self.activeSectionID == nil) return NO;
+    for (UIView *sub in self.subviews) {
+        if ([sub isKindOfClass:[KyoTokModalPicker class]]) return NO;
+    }
+    UIView *v = touch.view;
+    while (v && v != self) {
+        if ([v isKindOfClass:[UISlider class]] ||
+            [v isKindOfClass:[UISwitch class]] ||
+            [v isKindOfClass:[KyoTokTabGlassPreviewView class]] ||
+            [v isKindOfClass:[KyoTokBannerView class]]) {
+            return NO;
+        }
+        v = v.superview;
+    }
+    return YES;
+}
+
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
+    if (gestureRecognizer != self.swipeBackPan) return YES;
+    if (!self.panelVisible || self.activeSectionID == nil) return NO;
+    CGPoint vel = [self.swipeBackPan velocityInView:self];
+    return vel.x > 0.0 && fabs(vel.x) > fabs(vel.y) * 1.15;
+}
+
+- (void)handleSwipeBackPan:(UIPanGestureRecognizer *)gr {
+    if (!self.panelVisible || self.activeSectionID == nil) return;
+    CGFloat tx = MAX(0.0, [gr translationInView:self].x);
+    if (gr.state == UIGestureRecognizerStateBegan || gr.state == UIGestureRecognizerStateChanged) {
+        if (!KyoTokReduceMotion()) {
+            self.contentStack.transform = CGAffineTransformMakeTranslation(tx, 0.0);
+        }
+        self.contentStack.alpha = 1.0 - MIN(0.32, tx / 420.0);
+        return;
+    }
+    CGFloat vx = [gr velocityInView:self].x;
+    BOOL shouldPop = (gr.state == UIGestureRecognizerStateEnded) && (tx > 86.0 || vx > 420.0);
+    if (shouldPop) {
+        UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+        [h impactOccurred];
+        NSString *target = [self.activeSectionID isEqualToString:@"tabbar_glass"] ? @"appearance" : nil;
+        self.contentStack.transform = CGAffineTransformIdentity;
+        self.contentStack.alpha = 1.0;
+        [self navigateToSectionID:target animated:YES];
+        return;
+    }
+    if (KyoTokReduceMotion()) {
+        self.contentStack.transform = CGAffineTransformIdentity;
+        self.contentStack.alpha = 1.0;
+        return;
+    }
+    UIViewPropertyAnimator *anim =
+        [[UIViewPropertyAnimator alloc] initWithDuration:0.0
+                                        timingParameters:KyoTokSpringTiming(0.86, 0.24)];
+    [anim addAnimations:^{
+        self.contentStack.transform = CGAffineTransformIdentity;
+        self.contentStack.alpha = 1.0;
+    }];
+    [anim startAnimation];
+}
+
+- (void)handleLiquidSuiteExpandTap {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    BOOL nextExpanded = ![KyoTokSettings isLiquidSuiteExpanded];
+    [KyoTokSettings setLiquidSuiteExpanded:nextExpanded];
+    if (KyoTokReduceMotion()) {
+        [self rebuildContent];
+        return;
+    }
+    [UIView transitionWithView:self.contentStack
+                      duration:0.22
+                       options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction
+                    animations:^{
+        [self rebuildContent];
+    } completion:nil];
+}
+
+- (void)handleLiquidSuiteMasterChanged:(UISwitch *)sender {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [h impactOccurred];
+    BOOL nextOn = sender.isOn;
+    if (KyoTokReduceMotion() || ![self.activeSectionID isEqualToString:@"experimental"]) {
+        [KyoTokSettings setBool:nextOn forKey:@"lg_tiktok_master"];
+        return;
+    }
+    [UIView transitionWithView:self.contentStack
+                      duration:0.20
+                       options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction
+                    animations:^{
+        [KyoTokSettings setBool:nextOn forKey:@"lg_tiktok_master"];
+    } completion:nil];
+}
+
+
+- (void)openTabGlassConfigurator {
+    [self navigateToSectionID:@"tabbar_glass" animated:YES];
+}
+
+
+#pragma mark - Tab Glass configurator actions
+
+- (void)handleTabGlassEnableTap {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    [KyoTokSettings setBool:YES forKey:@"liquid_glass_tabbar"];
+}
+
+- (void)handleTabGlassStyleTap:(UIButton *)sender {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    [KyoTokSettings setTabGlassStyle:(sender.tag == 1 ? @"clear" : @"regular")];
+}
+
+- (void)handleTabGlassThemeTap:(UIButton *)sender {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    NSString *theme = sender.tag == 1 ? @"dark" : (sender.tag == 2 ? @"light" : @"auto");
+    [KyoTokSettings setTabGlassTheme:theme];
+}
+
+- (void)handleTabGlassAutoFitChanged:(UISwitch *)sender {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    [KyoTokSettings setTabGlassAutoFit:sender.isOn];
+}
+
+- (void)handleTabGlassShadowChanged:(UISwitch *)sender {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    [KyoTokSettings setTabGlassShadowEnabled:sender.isOn];
+}
+
+- (void)handleTabGlassRadiusChanged:(UISlider *)sender {
+    double val = (sender.value <= 15.5f) ? 0.0 : round(sender.value);
+    self.radiusValueLabel.text = (val <= 0.5) ? @"Авто" : [NSString stringWithFormat:@"%.0f pt", val];
+    [KyoTokSettings setTabGlassRadius:val];
+}
+
+- (void)handleTabGlassPillChanged:(UISwitch *)sender {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    [KyoTokSettings setTabGlassPillEnabled:sender.isOn];
+}
+
+- (void)handleTabGlassPillAlphaChanged:(UISlider *)sender {
+    self.pillAlphaValueLabel.text = [NSString stringWithFormat:@"%.0f%%", sender.value * 100.0];
+    [KyoTokSettings setTabGlassPillAlpha:sender.value];
+}
+
+- (void)handleTabGlassTintTap:(UIButton *)sender {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    if (sender.tag == 100) {
+        [KyoTokSettings setTabGlassTintID:@"none"];
+        return;
+    }
+    NSArray<KyoTokAccentOption *> *accents = [KyoTokSettings allAccents];
+    if (sender.tag >= 0 && sender.tag < (NSInteger)accents.count) {
+        [KyoTokSettings setTabGlassTintID:accents[(NSUInteger)sender.tag].identifier];
+        if ([KyoTokSettings tabGlassTintAlpha] < 0.01) {
+            [KyoTokSettings setTabGlassTintAlpha:0.18];
+        }
+    }
+}
+
+- (void)handleTabGlassTintAlphaChanged:(UISlider *)sender {
+    self.tintAlphaValueLabel.text = [NSString stringWithFormat:@"%.0f%%", sender.value * 100.0];
+    [KyoTokSettings setTabGlassTintAlpha:sender.value];
+}
+
+- (void)handleTabGlassResetTap {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [h impactOccurred];
+    [KyoTokSettings resetTabGlassSettings];
+    [KyoTokGlassPanel showToast:@"Стиль дока сброшен"];
+}
+
+
+#pragma mark - Actions
+
+- (void)handleSectionRowTap:(KyoTokNavRow *)sender {
+    if (sender.accessibilityIdentifier.length > 0) {
+        [self navigateToSectionID:sender.accessibilityIdentifier animated:YES];
+    }
+}
+
+- (void)handleSpeedChipTap:(UIButton *)sender {
+    NSArray<NSNumber *> *rates = @[ @1.0, @1.25, @1.5, @2.0 ];
+    if (sender.tag < 0 || sender.tag >= (NSInteger)rates.count) return;
+    double rate = rates[(NSUInteger)sender.tag].doubleValue;
+    if (![KyoTokSettings boolForKey:@"remember_speed"] && fabs(rate - 1.0) > 0.01) {
+        [KyoTokSettings setBool:YES forKey:@"remember_speed"];
+    }
+    [KyoTokSettings setSavedPlaybackRate:rate];
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic impactOccurred];
+    if ([self.activeSectionID isEqualToString:@"player"]) {
+        [self rebuildContent];
+    }
+}
+
+- (void)openRegionPicker:(UIView *)sender {
+    __weak typeof(self) weakSelf = self;
+    [KyoTokRegionPicker presentInView:self
+                           fromSource:sender
+                         selectedCode:[KyoTokSettings selectedRegionCode]
+                             onSelect:^(NSString *code) {
+        [KyoTokSettings setSelectedRegionCode:code];
+        KyoTokGlassPanel *strongSelf = weakSelf;
+        if (strongSelf && [strongSelf.activeSectionID isEqualToString:@"privacy"]) {
+            [strongSelf rebuildContent];
+        }
+        os_log(OS_LOG_DEFAULT, "KyoTok region = %{public}@", code.length ? code : @"default");
+    }];
+}
+
+- (void)handleMarkAllReadTap {
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [haptic impactOccurred];
+    KyoTokMarkAllChatsAsRead();
+}
+
+- (void)handleAvatarShapeTap:(UIControl *)sender {
+    NSArray<KyoTokAvatarShapeOption *> *shapes = [KyoTokSettings allAvatarShapes];
+    if (sender.tag < 0 || sender.tag >= (NSInteger)shapes.count) return;
+    KyoTokAvatarShapeOption *chosen = shapes[(NSUInteger)sender.tag];
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic impactOccurred];
+    [KyoTokSettings setSelectedAvatarShapeID:chosen.identifier];
+    [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Аватарки: %@", chosen.name]];
+    os_log(OS_LOG_DEFAULT, "KyoTok avatar shape = %{public}@", chosen.identifier);
+}
+
+- (void)handleAppIconTileTap:(UIControl *)sender {
+    NSArray<KyoTokAppIconOption *> *icons = [KyoTokSettings allAppIcons];
+    if (sender.tag < 0 || sender.tag >= (NSInteger)icons.count) return;
+    KyoTokAppIconOption *chosen = icons[(NSUInteger)sender.tag];
+
+    UIApplication *app = UIApplication.sharedApplication;
+    if (!app.supportsAlternateIcons) {
+        UINotificationFeedbackGenerator *err = [[UINotificationFeedbackGenerator alloc] init];
+        [err notificationOccurred:UINotificationFeedbackTypeError];
+        [KyoTokGlassPanel showToast:@"Смена иконки недоступна"];
+        return;
+    }
+
+    NSString *currentName = app.alternateIconName;
+    BOOL alreadyActive = (chosen.bundleIconName == nil && currentName == nil) ||
+                         (chosen.bundleIconName != nil && [chosen.bundleIconName isEqualToString:currentName]);
+    if (alreadyActive) {
+        UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleSoft];
+        [haptic impactOccurred];
+        return;
+    }
+
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic impactOccurred];
+
+    [app setAlternateIconName:chosen.bundleIconName completionHandler:^(NSError * _Nullable error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (error) {
+                UINotificationFeedbackGenerator *fb = [[UINotificationFeedbackGenerator alloc] init];
+                [fb notificationOccurred:UINotificationFeedbackTypeError];
+                os_log_error(OS_LOG_DEFAULT, "KyoTok setAlternateIconName(%{public}@) failed: %{public}@",
+                             chosen.bundleIconName ?: @"primary", error.localizedDescription);
+                [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Ошибка: %@", error.localizedDescription]];
+                return;
+            }
+            UINotificationFeedbackGenerator *fb = [[UINotificationFeedbackGenerator alloc] init];
+            [fb notificationOccurred:UINotificationFeedbackTypeSuccess];
+            [KyoTokSettings setSelectedAppIconID:chosen.identifier];
+            [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Иконка: %@", chosen.name]];
+            os_log(OS_LOG_DEFAULT, "KyoTok app icon = %{public}@", chosen.identifier);
+        });
+    }];
+}
+
+- (void)handlePetTileTap:(UIControl *)sender {
+    NSArray<KyoTokPetOption *> *pets = [KyoTokSettings allPets];
+    if (sender.tag < 0 || sender.tag >= (NSInteger)pets.count) return;
+    KyoTokPetOption *chosen = pets[(NSUInteger)sender.tag];
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic impactOccurred];
+    if (![KyoTokSettings boolForKey:@"pet_enabled"]) {
+        [KyoTokSettings setBool:YES forKey:@"pet_enabled"];
+    }
+    [KyoTokSettings setSelectedPetID:chosen.identifier];
+    [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Питомец: %@", chosen.name]];
+    os_log(OS_LOG_DEFAULT, "KyoTok pet = %{public}@", chosen.identifier);
+}
+
+- (void)handleAccentSwatchTap:(UIButton *)sender {
+    NSArray<KyoTokAccentOption *> *accents = [KyoTokSettings allAccents];
+    if (sender.tag < 0 || sender.tag >= (NSInteger)accents.count) return;
+    KyoTokAccentOption *chosen = accents[(NSUInteger)sender.tag];
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic impactOccurred];
+    [KyoTokSettings setSelectedAccentID:chosen.identifier];
+    os_log(OS_LOG_DEFAULT, "KyoTok accent = %{public}@", chosen.identifier);
+}
+
+- (void)handleResetTap {
+    UIViewController *presenter = self.window.rootViewController;
+    if (!presenter) {
+        [KyoTokSettings resetAll];
+        return;
+    }
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:@"Сбросить настройки KyoTok?"
+                                            message:@"Все переключатели и быстрые настройки вернутся к исходным значениям."
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Отмена" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Сбросить"
+                                              style:UIAlertActionStyleDestructive
+                                            handler:^(UIAlertAction *action) {
+        [KyoTokSettings resetAll];
+    }]];
+    [presenter presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)openQuickPicker {
+    __weak typeof(self) weakSelf = self;
+    [KyoTokQuickPicker presentInView:self
+                          fromSource:self.addButton
+                         selectedIDs:[KyoTokSettings quickSettingIDs]
+                            onChange:^(NSArray<NSString *> *updatedIDs) {
+        KyoTokGlassPanel *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        [KyoTokSettings setQuickSettingIDs:updatedIDs];
+        if (strongSelf.activeSectionID == nil) {
+            [strongSelf rebuildContent];
+        }
+        os_log(OS_LOG_DEFAULT, "KyoTok quick settings count = %lu", (unsigned long)updatedIDs.count);
+    }];
+}
+
+@end

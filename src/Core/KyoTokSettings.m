@@ -1,0 +1,1421 @@
+#import "KyoTokSettings.h"
+#import <math.h>
+
+NSNotificationName const KyoTokSettingsDidChangeNotification = @"KyoTokSettingsDidChangeNotification";
+NSString * const KyoTokChangedSettingKey = @"identifier";
+NSNotificationName const KyoTokPetEventNotification = @"KyoTokPetEventNotification";
+NSString * const KyoTokPetEventKey = @"event";
+const NSUInteger KyoTokMaxQuickSettings = 4;
+
+static NSString * const KyoTokQuickIDsDefaultsKey = @"KyoTok.quickSettingIDs";
+static NSString * const KyoTokValuesDefaultsKey = @"KyoTok.quickSettingValues";
+static NSString * const KyoTokSavedSpeedDefaultsKey = @"KyoTok.savedPlaybackRate";
+static NSString * const KyoTokRegionCodeDefaultsKey = @"KyoTok.regionCode";
+static NSString * const KyoTokAccentIDDefaultsKey = @"KyoTok.accentID";
+static NSString * const KyoTokPetIDDefaultsKey = @"KyoTok.petID";
+static NSString * const KyoTokAvatarShapeIDDefaultsKey = @"KyoTok.avatarShapeID";
+static NSString * const KyoTokAppIconIDDefaultsKey = @"KyoTok.appIconID";
+static NSString * const KyoTokPetPosXDefaultsKey = @"KyoTok.petPosX";
+static NSString * const KyoTokPetPosYDefaultsKey = @"KyoTok.petPosY";
+static NSString * const KyoTokTabGlassStyleKey = @"KyoTok.tabGlass.style";
+static NSString * const KyoTokTabGlassThemeKey = @"KyoTok.tabGlass.theme";
+static NSString * const KyoTokTabGlassTintIDKey = @"KyoTok.tabGlass.tintID";
+static NSString * const KyoTokTabGlassTintAlphaKey = @"KyoTok.tabGlass.tintAlpha";
+static NSString * const KyoTokTabGlassRadiusKey = @"KyoTok.tabGlass.radius";
+static NSString * const KyoTokTabGlassShadowKey = @"KyoTok.tabGlass.shadowEnabled";
+static NSString * const KyoTokTabGlassPillKey = @"KyoTok.tabGlass.pillEnabled";
+static NSString * const KyoTokTabGlassPillAlphaKey = @"KyoTok.tabGlass.pillAlpha";
+static NSString * const KyoTokTabGlassAutoFitKey = @"KyoTok.tabGlass.autoFit";
+static NSString * const KyoTokLiquidSuiteExpandedKey = @"KyoTok.liquidSuite.expanded";
+
+@implementation KyoTokSectionInfo
+
++ (instancetype)sectionWithID:(NSString *)identifier
+                        title:(NSString *)title
+                     subtitle:(NSString *)subtitle
+                       symbol:(NSString *)symbol {
+    KyoTokSectionInfo *section = [KyoTokSectionInfo new];
+    section->_identifier = [identifier copy];
+    section->_title = [title copy];
+    section->_subtitle = [subtitle copy];
+    section->_symbol = [symbol copy];
+    return section;
+}
+
+@end
+
+@implementation KyoTokSettingItem
+
++ (instancetype)itemWithID:(NSString *)identifier
+                 sectionID:(NSString *)sectionID
+                     title:(NSString *)title
+                  subtitle:(NSString *)subtitle
+                    symbol:(NSString *)symbol
+              defaultValue:(BOOL)defaultValue {
+    KyoTokSettingItem *item = [KyoTokSettingItem new];
+    item->_identifier = [identifier copy];
+    item->_sectionID = [sectionID copy];
+    item->_title = [title copy];
+    item->_subtitle = [subtitle copy];
+    item->_symbol = [symbol copy];
+    item->_defaultValue = defaultValue;
+    return item;
+}
+
+@end
+
+@implementation KyoTokRegionOption
+
++ (instancetype)regionWithCode:(NSString *)code
+                          flag:(NSString *)flag
+                          name:(NSString *)name
+                           mcc:(NSString *)mcc
+                           mnc:(NSString *)mnc
+                   carrierName:(NSString *)carrierName {
+    KyoTokRegionOption *opt = [KyoTokRegionOption new];
+    opt->_code = [code copy];
+    opt->_flag = [flag copy];
+    opt->_name = [name copy];
+    opt->_mcc = [mcc copy];
+    opt->_mnc = [mnc copy];
+    opt->_carrierName = [carrierName copy];
+    return opt;
+}
+
+@end
+
+@implementation KyoTokAccentOption
+
++ (instancetype)accentWithID:(NSString *)identifier
+                        name:(NSString *)name
+                         red:(double)red
+                       green:(double)green
+                        blue:(double)blue {
+    KyoTokAccentOption *opt = [KyoTokAccentOption new];
+    opt->_identifier = [identifier copy];
+    opt->_name = [name copy];
+    opt->_red = red;
+    opt->_green = green;
+    opt->_blue = blue;
+    return opt;
+}
+
+@end
+
+@implementation KyoTokPetOption
+
++ (instancetype)petWithID:(NSString *)identifier
+                     name:(NSString *)name
+                 subtitle:(NSString *)subtitle {
+    KyoTokPetOption *opt = [KyoTokPetOption new];
+    opt->_identifier = [identifier copy];
+    opt->_name = [name copy];
+    opt->_subtitle = [subtitle copy];
+    return opt;
+}
+
+@end
+
+@implementation KyoTokAvatarShapeOption
+
++ (instancetype)shapeWithID:(NSString *)identifier
+                       name:(NSString *)name {
+    KyoTokAvatarShapeOption *opt = [KyoTokAvatarShapeOption new];
+    opt->_identifier = [identifier copy];
+    opt->_name = [name copy];
+    return opt;
+}
+
+@end
+
+@implementation KyoTokAppIconOption
+
++ (instancetype)iconWithID:(NSString *)identifier
+                      name:(NSString *)name
+            bundleIconName:(NSString *)bundleIconName
+           previewFileName:(NSString *)previewFileName {
+    KyoTokAppIconOption *opt = [KyoTokAppIconOption new];
+    opt->_identifier = [identifier copy];
+    opt->_name = [name copy];
+    opt->_bundleIconName = [bundleIconName copy];
+    opt->_previewFileName = [previewFileName copy];
+    return opt;
+}
+
+@end
+
+static void KyoTokAppendRoundedPolygon(CGMutablePathRef path,
+                                       const CGPoint *pts,
+                                       NSUInteger count,
+                                       CGFloat cornerRadius) {
+    if (count < 3) return;
+    CGPoint last = pts[count - 1];
+    CGPoint first = pts[0];
+    CGPoint startMid = CGPointMake((last.x + first.x) * 0.5, (last.y + first.y) * 0.5);
+    CGPathMoveToPoint(path, NULL, startMid.x, startMid.y);
+    for (NSUInteger i = 0; i < count; i++) {
+        CGPoint pCurr = pts[i];
+        CGPoint pNext = pts[(i + 1) % count];
+        CGPathAddArcToPoint(path, NULL, pCurr.x, pCurr.y, pNext.x, pNext.y, cornerRadius);
+    }
+    CGPathCloseSubpath(path);
+}
+
+CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
+    CGFloat w = CGRectGetWidth(bounds);
+    CGFloat h = CGRectGetHeight(bounds);
+    CGFloat minDim = MIN(w, h);
+    if (minDim <= 1.0) {
+        return CGPathCreateWithRect(bounds, NULL);
+    }
+
+    CGFloat cx = CGRectGetMidX(bounds);
+    CGFloat cy = CGRectGetMidY(bounds);
+    CGFloat r = minDim * 0.5;
+
+    if ([shapeID isEqualToString:@"hexagon"]) {
+        CGPoint pts[6];
+        for (int i = 0; i < 6; i++) {
+            // Pointy-top regular hexagon for crisp vertical avatar framing.
+            CGFloat angle = (CGFloat)M_PI / 3.0 * (CGFloat)i - (CGFloat)M_PI_2;
+            pts[i] = CGPointMake(cx + r * 0.99 * cos(angle), cy + r * 0.99 * sin(angle));
+        }
+        CGMutablePathRef path = CGPathCreateMutable();
+        KyoTokAppendRoundedPolygon(path, pts, 6, minDim * 0.11);
+        return path;
+    }
+
+    if ([shapeID isEqualToString:@"diamond"]) {
+        CGPoint pts[4] = {
+            CGPointMake(cx, cy - r * 0.98),
+            CGPointMake(cx + r * 0.98, cy),
+            CGPointMake(cx, cy + r * 0.98),
+            CGPointMake(cx - r * 0.98, cy),
+        };
+        CGMutablePathRef path = CGPathCreateMutable();
+        KyoTokAppendRoundedPolygon(path, pts, 4, minDim * 0.15);
+        return path;
+    }
+
+    if ([shapeID isEqualToString:@"heart"]) {
+        CGFloat ox = cx - r;
+        CGFloat oy = cy - r;
+        CGFloat s = minDim;
+        CGMutablePathRef path = CGPathCreateMutable();
+        CGPathMoveToPoint(path, NULL, ox + s * 0.50, oy + s * 0.91);
+        CGPathAddCurveToPoint(path, NULL,
+                              ox + s * 0.14, oy + s * 0.69,
+                              ox + s * 0.02, oy + s * 0.45,
+                              ox + s * 0.05, oy + s * 0.27);
+        CGPathAddCurveToPoint(path, NULL,
+                              ox + s * 0.08, oy + s * 0.10,
+                              ox + s * 0.26, oy + s * 0.04,
+                              ox + s * 0.39, oy + s * 0.12);
+        CGPathAddCurveToPoint(path, NULL,
+                              ox + s * 0.45, oy + s * 0.16,
+                              ox + s * 0.48, oy + s * 0.22,
+                              ox + s * 0.50, oy + s * 0.27);
+        CGPathAddCurveToPoint(path, NULL,
+                              ox + s * 0.52, oy + s * 0.22,
+                              ox + s * 0.55, oy + s * 0.16,
+                              ox + s * 0.61, oy + s * 0.12);
+        CGPathAddCurveToPoint(path, NULL,
+                              ox + s * 0.74, oy + s * 0.04,
+                              ox + s * 0.92, oy + s * 0.10,
+                              ox + s * 0.95, oy + s * 0.27);
+        CGPathAddCurveToPoint(path, NULL,
+                              ox + s * 0.98, oy + s * 0.45,
+                              ox + s * 0.86, oy + s * 0.69,
+                              ox + s * 0.50, oy + s * 0.91);
+        CGPathCloseSubpath(path);
+        return path;
+    }
+
+    if ([shapeID isEqualToString:@"wavy"]) {
+        // Material 3 Expressive 9-lobe wavy circle (smooth polar sinusoid, top lobe centered at 12 o'clock).
+        const NSInteger samples = 240;
+        CGMutablePathRef path = CGPathCreateMutable();
+        for (NSInteger i = 0; i < samples; i++) {
+            CGFloat t = (CGFloat)i / (CGFloat)samples;
+            CGFloat angle = t * (CGFloat)(2.0 * M_PI) - (CGFloat)M_PI_2;
+            CGFloat radius = r * (0.895 + 0.085 * cos(9.0 * (angle + (CGFloat)M_PI_2)));
+            CGFloat x = cx + radius * cos(angle);
+            CGFloat y = cy + radius * sin(angle);
+            if (i == 0) {
+                CGPathMoveToPoint(path, NULL, x, y);
+            } else {
+                CGPathAddLineToPoint(path, NULL, x, y);
+            }
+        }
+        CGPathCloseSubpath(path);
+        return path;
+    }
+
+    if ([shapeID isEqualToString:@"squircle"]) {
+        return CGPathCreateWithRoundedRect(bounds, minDim * 0.30, minDim * 0.30, NULL);
+    }
+
+    if ([shapeID isEqualToString:@"rounded"]) {
+        return CGPathCreateWithRoundedRect(bounds, minDim * 0.18, minDim * 0.18, NULL);
+    }
+
+    return CGPathCreateWithEllipseInRect(CGRectMake(cx - r, cy - r, minDim, minDim), NULL);
+}
+
+@implementation KyoTokSettings
+
++ (NSArray<KyoTokSectionInfo *> *)allSections {
+    static NSArray<KyoTokSectionInfo *> *sections;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        sections = @[
+            [KyoTokSectionInfo sectionWithID:@"feed"
+                                       title:@"Лента"
+                                    subtitle:@"Фильтры, чистый экран, числа и даты"
+                                      symbol:@"play.rectangle"],
+            [KyoTokSectionInfo sectionWithID:@"reposts"
+                                       title:@"Репосты"
+                                    subtitle:@"Текст, долгий лайк, комменты и свои видео"
+                                      symbol:@"arrow.2.squarepath"],
+            [KyoTokSectionInfo sectionWithID:@"download"
+                                       title:@"Загрузки"
+                                    subtitle:@"Без логотипа и копирование текста"
+                                      symbol:@"arrow.down.circle"],
+            [KyoTokSectionInfo sectionWithID:@"player"
+                                       title:@"Плеер"
+                                    subtitle:@"Скорость, фон, прокрутка и камера"
+                                      symbol:@"play.circle"],
+            [KyoTokSectionInfo sectionWithID:@"privacy"
+                                       title:@"Приватность"
+                                    subtitle:@"Чтение, статус набора, Safari и регион"
+                                      symbol:@"eye.slash"],
+            [KyoTokSectionInfo sectionWithID:@"appearance"
+                                       title:@"Оформление"
+                                    subtitle:@"Баннер, питомец, аватарки и док"
+                                      symbol:@"paintpalette"],
+            [KyoTokSectionInfo sectionWithID:@"system"
+                                       title:@"Система"
+                                    subtitle:@"Запросы оценок и сброс"
+                                      symbol:@"gearshape"],
+            [KyoTokSectionInfo sectionWithID:@"experimental"
+                                       title:@"Экспериментально"
+                                    subtitle:@"Внутренние переключатели TikTok 48.2"
+                                      symbol:@"flask"],
+        ];
+    });
+    return sections;
+}
+
++ (KyoTokSectionInfo *)sectionForID:(NSString *)sectionID {
+    for (KyoTokSectionInfo *section in [self allSections]) {
+        if ([section.identifier isEqualToString:sectionID]) {
+            return section;
+        }
+    }
+    return nil;
+}
+
++ (NSArray<KyoTokSettingItem *> *)allItems {
+    static NSArray<KyoTokSettingItem *> *items;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        items = @[
+            // Лента
+            [KyoTokSettingItem itemWithID:@"adblock"
+                                sectionID:@"feed"
+                                    title:@"Без рекламы"
+                                 subtitle:@"Скрывать промо в ленте и при старте"
+                                   symbol:@"hand.raised.slash"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"hide_live"
+                                sectionID:@"feed"
+                                    title:@"Без эфиров"
+                                 subtitle:@"Пропускать прямые трансляции"
+                                   symbol:@"video.slash"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"clean_feed"
+                                sectionID:@"feed"
+                                    title:@"Чистый экран"
+                                 subtitle:@"Скрыть кнопки и подписи поверх видео"
+                                   symbol:@"rectangle"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"confirm_like"
+                                sectionID:@"feed"
+                                    title:@"Подтверждать лайк"
+                                 subtitle:@"Спрашивать перед постановкой лайка"
+                                   symbol:@"heart"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"confirm_follow"
+                                sectionID:@"feed"
+                                    title:@"Подтверждать подписку"
+                                 subtitle:@"Спрашивать перед нажатием «+»"
+                                   symbol:@"person.badge.plus"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"full_numbers"
+                                sectionID:@"feed"
+                                    title:@"Точные числа"
+                                 subtitle:@"Показывать 12 483 вместо 12.5K"
+                                   symbol:@"number"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"exact_dates"
+                                sectionID:@"feed"
+                                    title:@"Точные даты"
+                                 subtitle:@"Дата и время вместо «2д»"
+                                   symbol:@"calendar"
+                             defaultValue:NO],
+
+            // Репосты
+            [KyoTokSettingItem itemWithID:@"lg_reposts"
+                                sectionID:@"reposts"
+                                    title:@"Стеклянные репосты"
+                                 subtitle:@"Нативный Liquid Glass на пузыре репостов"
+                                   symbol:@"rectangle.roundedbottom"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"repost_add_text"
+                                sectionID:@"reposts"
+                                    title:@"Текст к репосту"
+                                 subtitle:@"Поле заметки при репосте видео"
+                                   symbol:@"text.bubble"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"repost_long_press_like"
+                                sectionID:@"reposts"
+                                    title:@"Репост долгим лайком"
+                                 subtitle:@"Удержание кнопки лайка для репоста"
+                                   symbol:@"hand.tap"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"repost_digg"
+                                sectionID:@"reposts"
+                                    title:@"Лайки на репостах"
+                                 subtitle:@"Реакции на чужие репосты в пузыре"
+                                   symbol:@"heart.circle"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"own_repost"
+                                sectionID:@"reposts"
+                                    title:@"Репост своих видео"
+                                 subtitle:@"Разрешить репостить собственные ролики"
+                                   symbol:@"person.crop.circle.badge.checkmark"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"comment_repost"
+                                sectionID:@"reposts"
+                                    title:@"Репост комментариев"
+                                 subtitle:@"Пункт «Репост» в меню комментария"
+                                   symbol:@"bubble.left.and.exclamationmark.bubble.right"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"repost_filter_non_following"
+                                sectionID:@"reposts"
+                                    title:@"Только от подписок"
+                                 subtitle:@"Скрывать репосты незнакомых авторов"
+                                   symbol:@"person.2.slash"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"repost_hide_dm_tag"
+                                sectionID:@"reposts"
+                                    title:@"Без тега репоста в DM"
+                                 subtitle:@"Не показывать метку репоста в переписке"
+                                   symbol:@"eye.slash.circle"
+                             defaultValue:NO],
+
+            // Загрузки и текст
+            [KyoTokSettingItem itemWithID:@"no_watermark"
+                                sectionID:@"download"
+                                    title:@"Без водяного знака"
+                                 subtitle:@"Сохранять видео и фото без логотипа"
+                                   symbol:@"arrow.down.circle"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"force_download"
+                                sectionID:@"download"
+                                    title:@"Снять запрет скачивания"
+                                 subtitle:@"Разрешить сохранение любых роликов"
+                                   symbol:@"lock.open"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"copy_text"
+                                sectionID:@"download"
+                                    title:@"Копирование текста"
+                                 subtitle:@"Удержание на описании или комментарии"
+                                   symbol:@"doc.on.doc"
+                             defaultValue:NO],
+
+            // Плеер и плавность
+            [KyoTokSettingItem itemWithID:@"auto_scroll"
+                                sectionID:@"player"
+                                    title:@"Автопрокрутка"
+                                 subtitle:@"Следующий ролик после окончания"
+                                   symbol:@"arrow.up.arrow.down"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"remember_speed"
+                                sectionID:@"player"
+                                    title:@"Запоминать скорость"
+                                 subtitle:@"Сохранять 1.5× / 2× между видео"
+                                   symbol:@"gauge.with.needle"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"background_play"
+                                sectionID:@"player"
+                                    title:@"Фоновый режим"
+                                 subtitle:@"Продолжать звук при сворачивании"
+                                   symbol:@"play.square.stack"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"fill_screen"
+                                sectionID:@"player"
+                                    title:@"Заполнение экрана"
+                                 subtitle:@"Масштабировать без чёрных полос"
+                                   symbol:@"arrow.up.left.and.arrow.down.right"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"camera_60fps"
+                                sectionID:@"player"
+                                    title:@"Камера 60 FPS"
+                                 subtitle:@"Съёмка с частотой 60 кадров/с"
+                                   symbol:@"camera.aperture"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"anti_hdr"
+                                sectionID:@"player"
+                                    title:@"Анти-HDR"
+                                 subtitle:@"Отключить повышенную яркость HDR"
+                                   symbol:@"sun.max"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"promotion_120"
+                                sectionID:@"player"
+                                    title:@"120 Гц ProMotion"
+                                 subtitle:@"Частота интерфейса до 120 FPS"
+                                   symbol:@"bolt"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"fast_mode"
+                                sectionID:@"player"
+                                    title:@"Быстрый режим"
+                                 subtitle:@"Меньше задержек на переходах"
+                                   symbol:@"hare"
+                             defaultValue:NO],
+
+            // Приватность и регион
+            [KyoTokSettingItem itemWithID:@"ghost_read"
+                                sectionID:@"privacy"
+                                    title:@"Призрак (чтение)"
+                                 subtitle:@"Не отправлять отметку о прочтении"
+                                   symbol:@"eye.slash"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"ghost_typing"
+                                sectionID:@"privacy"
+                                    title:@"Скрыть «печатает…»"
+                                 subtitle:@"Не показывать статус набора в чатах"
+                                   symbol:@"ellipsis.bubble"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"chat_timestamps"
+                                sectionID:@"privacy"
+                                    title:@"Время сообщений"
+                                 subtitle:@"Показывать ЧЧ:ММ у каждого сообщения"
+                                   symbol:@"clock"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"disable_dm_video_stack"
+                                sectionID:@"privacy"
+                                    title:@"Без стопки видео в ЛС"
+                                 subtitle:@"Показывать присланные видео по отдельности"
+                                   symbol:@"rectangle.stack.badge.minus"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"safari_links"
+                                sectionID:@"privacy"
+                                    title:@"Ссылки в Safari"
+                                 subtitle:@"Открывать внешние сайты в браузере"
+                                   symbol:@"safari"
+                             defaultValue:NO],
+
+            // Оформление
+            [KyoTokSettingItem itemWithID:@"pet_enabled"
+                                sectionID:@"appearance"
+                                    title:@"Питомец"
+                                 subtitle:@"Пиксельный спутник в ленте и баннере"
+                                   symbol:@"pawprint"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"pet_gravity"
+                                sectionID:@"appearance"
+                                    title:@"Гравитация питомца"
+                                 subtitle:@"Падает вниз при отпускании"
+                                   symbol:@"arrow.down.to.line"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"banner_snow"
+                                sectionID:@"appearance"
+                                    title:@"Снег на баннере"
+                                 subtitle:@"Интерактивный снегопад и сугроб"
+                                   symbol:@"snowflake"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"oled_dim"
+                                sectionID:@"appearance"
+                                    title:@"Защита OLED"
+                                 subtitle:@"Приглушить яркость панелей и иконок"
+                                   symbol:@"moon"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"rounded_covers"
+                                sectionID:@"appearance"
+                                    title:@"Скруглённые обложки"
+                                 subtitle:@"Мягкие углы превью в профиле"
+                                   symbol:@"rectangle.roundedtop"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"liquid_glass_tabbar"
+                                sectionID:@"appearance"
+                                    title:@"Liquid Glass"
+                                 subtitle:@"Плавающее стекло дока (iOS 26+)"
+                                   symbol:@"square.bottomthird.inset.filled"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"tabbar_matte_blur"
+                                sectionID:@"appearance"
+                                    title:@"Мат и блюр дока"
+                                 subtitle:@"Матовая подложка под нижним баром"
+                                   symbol:@"rectangle.bottomthird.inset.filled"
+                             defaultValue:NO],
+
+            // Система
+            [KyoTokSettingItem itemWithID:@"quiet_storekit"
+                                sectionID:@"system"
+                                    title:@"Без окон оценки"
+                                 subtitle:@"Отключить системные запросы рейтинга"
+                                   symbol:@"bell.slash"
+                             defaultValue:NO],
+
+            // Экспериментально
+            [KyoTokSettingItem itemWithID:@"exp_slide_haptic"
+                                sectionID:@"experimental"
+                                    title:@"Вибро при свайпе"
+                                 subtitle:@"Тактильный отклик в ленте и вкладках"
+                                   symbol:@"iphone.radiowaves.left.and.right"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"exp_toptab_theme_anim"
+                                sectionID:@"experimental"
+                                    title:@"Анимация темы вверху"
+                                 subtitle:@"Переход верхней панели при скролле"
+                                   symbol:@"circle.lefthalf.filled"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"exp_toptab_change_opt"
+                                sectionID:@"experimental"
+                                    title:@"Плавная смена темы"
+                                 subtitle:@"Упростить анимацию вкладок сверху"
+                                   symbol:@"square.on.square"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"exp_inbox_badge_opt"
+                                sectionID:@"experimental"
+                                    title:@"Быстрые бейджи"
+                                 subtitle:@"Ускоренное обновление счётчиков чатов"
+                                   symbol:@"app.badge"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"exp_panel_retrospect"
+                                sectionID:@"experimental"
+                                    title:@"Выбор фото при публикации"
+                                 subtitle:@"Классическая панель выбора клипов"
+                                   symbol:@"photo.on.rectangle.angled"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"exp_glass_panels"
+                                sectionID:@"experimental"
+                                    title:@"Стекло панелей"
+                                 subtitle:@"Нативные шторы, меню, поповеры и диалоги"
+                                   symbol:@"square.on.square.dashed"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"exp_hide_visual_search"
+                                sectionID:@"experimental"
+                                    title:@"Чистый плеер"
+                                 subtitle:@"Скрыть «Найти по изображению» на паузе"
+                                   symbol:@"viewfinder"
+                             defaultValue:NO],
+
+            // Liquid Glass TikTok (раскрывающаяся группа в «Экспериментально»)
+            [KyoTokSettingItem itemWithID:@"lg_tiktok_master"
+                                sectionID:@"liquid_suite_master"
+                                    title:@"Liquid Glass TikTok"
+                                 subtitle:@"Экспериментальный редизайн панелей и кнопок"
+                                   symbol:@"square.stack.3d.up"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"lg_side_drawer"
+                                sectionID:@"liquid_suite"
+                                    title:@"Боковое меню (ChatGPT)"
+                                 subtitle:@"Дымчатая стеклянная шторка профиля и пилюли"
+                                   symbol:@"sidebar.right"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"lg_comments"
+                                sectionID:@"liquid_suite"
+                                    title:@"Комментарии"
+                                 subtitle:@"Стеклянная шторка и поле ввода комментариев"
+                                   symbol:@"text.bubble"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"lg_panels"
+                                sectionID:@"liquid_suite"
+                                    title:@"Шторы и меню TUX"
+                                 subtitle:@"Меню, диалоги, поповеры и модалки"
+                                   symbol:@"macwindow"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"lg_share_sheet"
+                                sectionID:@"liquid_suite"
+                                    title:@"Меню «Поделиться»"
+                                 subtitle:@"Панель отправки и нижние листы действий"
+                                   symbol:@"square.and.arrow.up"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"lg_chat_chrome"
+                                sectionID:@"liquid_suite"
+                                    title:@"Чаты (шапка и ввод)"
+                                 subtitle:@"Стеклянное поле сообщения и верхняя панель"
+                                   symbol:@"message"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"lg_profile_header"
+                                sectionID:@"liquid_suite"
+                                    title:@"Кнопки и верх профиля"
+                                 subtitle:@"Пилюли навигации и кнопки шапки профиля"
+                                   symbol:@"person.crop.square"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"lg_feed_top"
+                                sectionID:@"liquid_suite"
+                                    title:@"Верх ленты"
+                                 subtitle:@"Пилюли LIVE, поиска и вкладок сверху"
+                                   symbol:@"rectangle.topthird.inset.filled"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"lg_search_bar"
+                                sectionID:@"liquid_suite"
+                                    title:@"Строка поиска"
+                                 subtitle:@"Стеклянная капсула поля поиска"
+                                   symbol:@"magnifyingglass"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"lg_inbox_chrome"
+                                sectionID:@"liquid_suite"
+                                    title:@"Входящие"
+                                 subtitle:@"Верхняя панель, фильтры и вкладки чатов"
+                                   symbol:@"tray"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"lg_settings_pages"
+                                sectionID:@"liquid_suite"
+                                    title:@"Страницы настроек"
+                                 subtitle:@"Дымчатое стекло и навигация в настройках TikTok"
+                                   symbol:@"gearshape.2"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"lg_feed_rail"
+                                sectionID:@"liquid_suite"
+                                    title:@"Кнопки справа в ленте"
+                                 subtitle:@"Стеклянные кружки под лайк, комменты и репост"
+                                   symbol:@"heart.circle"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"lg_floating_pills"
+                                sectionID:@"liquid_suite"
+                                    title:@"Тосты и кнопки"
+                                 subtitle:@"Риск белых плашек (Button, Toast, Notice)"
+                                   symbol:@"exclamationmark.bubble"
+                             defaultValue:NO],
+        ];
+    });
+    return items;
+}
+
++ (NSArray<KyoTokSettingItem *> *)itemsForSectionID:(NSString *)sectionID {
+    NSMutableArray<KyoTokSettingItem *> *result = [NSMutableArray array];
+    for (KyoTokSettingItem *item in [self allItems]) {
+        if ([item.sectionID isEqualToString:sectionID]) {
+            [result addObject:item];
+        }
+    }
+    return [result copy];
+}
+
++ (KyoTokSettingItem *)itemForID:(NSString *)identifier {
+    for (KyoTokSettingItem *item in [self allItems]) {
+        if ([item.identifier isEqualToString:identifier]) {
+            return item;
+        }
+    }
+    return nil;
+}
+
++ (NSArray<KyoTokRegionOption *> *)allRegions {
+    static NSArray<KyoTokRegionOption *> *regions;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        regions = @[
+            [KyoTokRegionOption regionWithCode:@""   flag:@"🌐" name:@"По умолчанию"    mcc:@""    mnc:@""   carrierName:@""],
+            [KyoTokRegionOption regionWithCode:@"US" flag:@"🇺🇸" name:@"США"             mcc:@"310" mnc:@"410" carrierName:@"AT&T"],
+            [KyoTokRegionOption regionWithCode:@"GB" flag:@"🇬🇧" name:@"Великобритания"  mcc:@"234" mnc:@"15"  carrierName:@"Vodafone UK"],
+            [KyoTokRegionOption regionWithCode:@"DE" flag:@"🇩🇪" name:@"Германия"        mcc:@"262" mnc:@"01"  carrierName:@"Telekom.de"],
+            [KyoTokRegionOption regionWithCode:@"JP" flag:@"🇯🇵" name:@"Япония"          mcc:@"440" mnc:@"10"  carrierName:@"NTT DOCOMO"],
+            [KyoTokRegionOption regionWithCode:@"KR" flag:@"🇰🇷" name:@"Южная Корея"     mcc:@"450" mnc:@"05"  carrierName:@"SKTelecom"],
+            [KyoTokRegionOption regionWithCode:@"FR" flag:@"🇫🇷" name:@"Франция"         mcc:@"208" mnc:@"01"  carrierName:@"Orange F"],
+            [KyoTokRegionOption regionWithCode:@"CA" flag:@"🇨🇦" name:@"Канада"          mcc:@"302" mnc:@"720" carrierName:@"Rogers"],
+            [KyoTokRegionOption regionWithCode:@"PL" flag:@"🇵🇱" name:@"Польша"          mcc:@"260" mnc:@"01"  carrierName:@"Plus"],
+            [KyoTokRegionOption regionWithCode:@"TR" flag:@"🇹🇷" name:@"Турция"          mcc:@"286" mnc:@"01"  carrierName:@"Turkcell"],
+            [KyoTokRegionOption regionWithCode:@"KZ" flag:@"🇰🇿" name:@"Казахстан"       mcc:@"401" mnc:@"02"  carrierName:@"Kcell"],
+            [KyoTokRegionOption regionWithCode:@"UA" flag:@"🇺🇦" name:@"Украина"         mcc:@"255" mnc:@"03"  carrierName:@"Kyivstar"],
+            [KyoTokRegionOption regionWithCode:@"BR" flag:@"🇧🇷" name:@"Бразилия"        mcc:@"724" mnc:@"06"  carrierName:@"Vivo"],
+        ];
+    });
+    return regions;
+}
+
++ (KyoTokRegionOption *)regionForCode:(NSString *)code {
+    NSString *target = code ?: @"";
+    for (KyoTokRegionOption *opt in [self allRegions]) {
+        if ([opt.code caseInsensitiveCompare:target] == NSOrderedSame) {
+            return opt;
+        }
+    }
+    return [self allRegions].firstObject;
+}
+
+static NSString *KyoTokCachedRegionCode = nil;
+
++ (NSString *)selectedRegionCode {
+    @synchronized(self) {
+        if (!KyoTokCachedRegionCode) {
+            NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokRegionCodeDefaultsKey];
+            KyoTokCachedRegionCode = [self regionForCode:stored].code ?: @"";
+        }
+        return KyoTokCachedRegionCode;
+    }
+}
+
++ (void)setSelectedRegionCode:(NSString *)code {
+    KyoTokRegionOption *opt = [self regionForCode:code];
+    NSString *normalized = opt.code ?: @"";
+    @synchronized(self) {
+        KyoTokCachedRegionCode = [normalized copy];
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        if (normalized.length > 0) {
+            [defaults setObject:normalized forKey:KyoTokRegionCodeDefaultsKey];
+        } else {
+            [defaults removeObjectForKey:KyoTokRegionCodeDefaultsKey];
+        }
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"region_code" }];
+    });
+}
+
++ (KyoTokRegionOption *)activeRegionOverride {
+    NSString *code = [self selectedRegionCode];
+    if (code.length == 0) return nil;
+    return [self regionForCode:code];
+}
+
++ (NSArray<KyoTokAccentOption *> *)allAccents {
+    static NSArray<KyoTokAccentOption *> *accents;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        accents = @[
+            [KyoTokAccentOption accentWithID:@"silver"   name:@"Лёд"      red:0.88 green:0.92 blue:0.97],
+            [KyoTokAccentOption accentWithID:@"sapphire" name:@"Сапфир"   red:0.32 green:0.60 blue:0.98],
+            [KyoTokAccentOption accentWithID:@"mint"     name:@"Мята"     red:0.22 green:0.78 blue:0.60],
+            [KyoTokAccentOption accentWithID:@"coral"    name:@"Коралл"   red:0.91 green:0.44 blue:0.33],
+            [KyoTokAccentOption accentWithID:@"amber"    name:@"Янтарь"   red:0.95 green:0.68 blue:0.22],
+            [KyoTokAccentOption accentWithID:@"rose"     name:@"Роза"     red:0.92 green:0.35 blue:0.50],
+        ];
+    });
+    return accents;
+}
+
++ (KyoTokAccentOption *)accentForID:(NSString *)identifier {
+    if (identifier.length > 0) {
+        for (KyoTokAccentOption *opt in [self allAccents]) {
+            if ([opt.identifier isEqualToString:identifier]) {
+                return opt;
+            }
+        }
+    }
+    return [self allAccents].firstObject;
+}
+
+static NSString *KyoTokCachedAccentID = nil;
+
++ (NSString *)selectedAccentID {
+    @synchronized(self) {
+        if (!KyoTokCachedAccentID) {
+            NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokAccentIDDefaultsKey];
+            KyoTokCachedAccentID = [self accentForID:stored].identifier ?: @"silver";
+        }
+        return KyoTokCachedAccentID;
+    }
+}
+
++ (void)setSelectedAccentID:(NSString *)identifier {
+    KyoTokAccentOption *opt = [self accentForID:identifier];
+    NSString *normalized = opt.identifier ?: @"silver";
+    @synchronized(self) {
+        KyoTokCachedAccentID = [normalized copy];
+        [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokAccentIDDefaultsKey];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"accent_color" }];
+    });
+}
+
++ (KyoTokAccentOption *)activeAccentOption {
+    return [self accentForID:[self selectedAccentID]];
+}
+
++ (NSArray<KyoTokPetOption *> *)allPets {
+    static NSArray<KyoTokPetOption *> *pets;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        pets = @[
+            [KyoTokPetOption petWithID:@"cat" name:@"Кот" subtitle:@"Рыжий мурлыка"],
+            [KyoTokPetOption petWithID:@"fox" name:@"Лис" subtitle:@"Лесной хитрец"],
+            [KyoTokPetOption petWithID:@"penguin" name:@"Пингвин" subtitle:@"Северный друг"],
+            [KyoTokPetOption petWithID:@"shiba" name:@"Сиба" subtitle:@"Верный пёс"],
+            [KyoTokPetOption petWithID:@"boykisser" name:@"Бойкиссер" subtitle:@"Пухлый и милый"],
+        ];
+    });
+    return pets;
+}
+
++ (KyoTokPetOption *)petForID:(NSString *)identifier {
+    if (identifier.length > 0) {
+        for (KyoTokPetOption *opt in [self allPets]) {
+            if ([opt.identifier isEqualToString:identifier]) {
+                return opt;
+            }
+        }
+    }
+    return [self allPets].firstObject;
+}
+
+static NSString *KyoTokCachedPetID = nil;
+
++ (NSString *)selectedPetID {
+    @synchronized(self) {
+        if (!KyoTokCachedPetID) {
+            NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokPetIDDefaultsKey];
+            KyoTokCachedPetID = [self petForID:stored].identifier ?: @"cat";
+        }
+        return KyoTokCachedPetID;
+    }
+}
+
++ (void)setSelectedPetID:(NSString *)identifier {
+    KyoTokPetOption *opt = [self petForID:identifier];
+    NSString *normalized = opt.identifier ?: @"cat";
+    @synchronized(self) {
+        KyoTokCachedPetID = [normalized copy];
+        [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokPetIDDefaultsKey];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"pet_id" }];
+    });
+}
+
++ (KyoTokPetOption *)activePetOption {
+    return [self petForID:[self selectedPetID]];
+}
+
++ (NSArray<KyoTokAvatarShapeOption *> *)allAvatarShapes {
+    static NSArray<KyoTokAvatarShapeOption *> *shapes;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        shapes = @[
+            [KyoTokAvatarShapeOption shapeWithID:@"circle"   name:@"Круг"],
+            [KyoTokAvatarShapeOption shapeWithID:@"squircle" name:@"Сквиркл"],
+            [KyoTokAvatarShapeOption shapeWithID:@"rounded"  name:@"Квадрат"],
+            [KyoTokAvatarShapeOption shapeWithID:@"hexagon"  name:@"Шестиуг."],
+            [KyoTokAvatarShapeOption shapeWithID:@"diamond"  name:@"Ромб"],
+            [KyoTokAvatarShapeOption shapeWithID:@"heart"    name:@"Сердце"],
+            [KyoTokAvatarShapeOption shapeWithID:@"wavy"     name:@"Волна"],
+        ];
+    });
+    return shapes;
+}
+
++ (KyoTokAvatarShapeOption *)avatarShapeForID:(NSString *)identifier {
+    if (identifier.length > 0) {
+        for (KyoTokAvatarShapeOption *opt in [self allAvatarShapes]) {
+            if ([opt.identifier isEqualToString:identifier]) {
+                return opt;
+            }
+        }
+    }
+    return [self allAvatarShapes].firstObject;
+}
+
+static NSString *KyoTokCachedAvatarShapeID = nil;
+
++ (NSString *)selectedAvatarShapeID {
+    @synchronized(self) {
+        if (!KyoTokCachedAvatarShapeID) {
+            NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokAvatarShapeIDDefaultsKey];
+            KyoTokCachedAvatarShapeID = [self avatarShapeForID:stored].identifier ?: @"circle";
+        }
+        return KyoTokCachedAvatarShapeID;
+    }
+}
+
++ (void)setSelectedAvatarShapeID:(NSString *)identifier {
+    KyoTokAvatarShapeOption *opt = [self avatarShapeForID:identifier];
+    NSString *normalized = opt.identifier ?: @"circle";
+    @synchronized(self) {
+        KyoTokCachedAvatarShapeID = [normalized copy];
+        [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokAvatarShapeIDDefaultsKey];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"avatar_shape" }];
+    });
+}
+
++ (KyoTokAvatarShapeOption *)activeAvatarShapeOption {
+    return [self avatarShapeForID:[self selectedAvatarShapeID]];
+}
+
++ (NSArray<KyoTokAppIconOption *> *)allAppIcons {
+    static NSArray<KyoTokAppIconOption *> *icons;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        icons = @[
+            [KyoTokAppIconOption iconWithID:@"KyoTokIcon_Classic"
+                                       name:@"Классик"
+                             bundleIconName:nil
+                            previewFileName:@"KyoTokIcon_Classic60x60@3x.png"],
+            [KyoTokAppIconOption iconWithID:@"KyoTokIcon_TikTok"
+                                       name:@"TikTok"
+                             bundleIconName:@"KyoTokIcon_TikTok"
+                            previewFileName:@"KyoTokIcon_TikTok60x60@3x.png"],
+            [KyoTokAppIconOption iconWithID:@"KyoTokIcon_OLED"
+                                       name:@"OLED"
+                             bundleIconName:@"KyoTokIcon_OLED"
+                            previewFileName:@"KyoTokIcon_OLED60x60@3x.png"],
+            [KyoTokAppIconOption iconWithID:@"KyoTokIcon_Frost"
+                                       name:@"Мороз"
+                             bundleIconName:@"KyoTokIcon_Frost"
+                            previewFileName:@"KyoTokIcon_Frost60x60@3x.png"],
+            [KyoTokAppIconOption iconWithID:@"KyoTokIcon_Spring"
+                                       name:@"Весна"
+                             bundleIconName:@"KyoTokIcon_Spring"
+                            previewFileName:@"KyoTokIcon_Spring60x60@3x.png"],
+            [KyoTokAppIconOption iconWithID:@"KyoTokIcon_Summer"
+                                       name:@"Лето"
+                             bundleIconName:@"KyoTokIcon_Summer"
+                            previewFileName:@"KyoTokIcon_Summer60x60@3x.png"],
+            [KyoTokAppIconOption iconWithID:@"KyoTokIcon_Autumn"
+                                       name:@"Осень"
+                             bundleIconName:@"KyoTokIcon_Autumn"
+                            previewFileName:@"KyoTokIcon_Autumn60x60@3x.png"],
+            [KyoTokAppIconOption iconWithID:@"KyoTokIcon_Sunset"
+                                       name:@"Закат"
+                             bundleIconName:@"KyoTokIcon_Sunset"
+                            previewFileName:@"KyoTokIcon_Sunset60x60@3x.png"],
+            [KyoTokAppIconOption iconWithID:@"KyoTokIcon_Halloween"
+                                       name:@"Хэллоуин"
+                             bundleIconName:@"KyoTokIcon_Halloween"
+                            previewFileName:@"KyoTokIcon_Halloween60x60@3x.png"],
+            [KyoTokAppIconOption iconWithID:@"KyoTokIcon_Christmas"
+                                       name:@"Рождество"
+                             bundleIconName:@"KyoTokIcon_Christmas"
+                            previewFileName:@"KyoTokIcon_Christmas60x60@3x.png"],
+        ];
+    });
+    return icons;
+}
+
++ (KyoTokAppIconOption *)appIconForID:(NSString *)identifier {
+    if (identifier.length > 0) {
+        for (KyoTokAppIconOption *opt in [self allAppIcons]) {
+            if ([opt.identifier isEqualToString:identifier]) {
+                return opt;
+            }
+        }
+    }
+    return [self allAppIcons].firstObject;
+}
+
++ (KyoTokAppIconOption *)appIconForBundleName:(NSString *)bundleIconName {
+    if (bundleIconName.length > 0) {
+        for (KyoTokAppIconOption *opt in [self allAppIcons]) {
+            if (opt.bundleIconName && [opt.bundleIconName isEqualToString:bundleIconName]) {
+                return opt;
+            }
+        }
+    }
+    return [self allAppIcons].firstObject;
+}
+
+static NSString *KyoTokCachedAppIconID = nil;
+
++ (NSString *)selectedAppIconID {
+    @synchronized(self) {
+        if (!KyoTokCachedAppIconID) {
+            NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokAppIconIDDefaultsKey];
+            KyoTokCachedAppIconID = [self appIconForID:stored].identifier ?: @"KyoTokIcon_Classic";
+        }
+        return KyoTokCachedAppIconID;
+    }
+}
+
++ (void)setSelectedAppIconID:(NSString *)identifier {
+    KyoTokAppIconOption *opt = [self appIconForID:identifier];
+    NSString *normalized = opt.identifier ?: @"KyoTokIcon_Classic";
+    @synchronized(self) {
+        KyoTokCachedAppIconID = [normalized copy];
+        [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokAppIconIDDefaultsKey];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"app_icon" }];
+    });
+}
+
++ (KyoTokAppIconOption *)activeAppIconOption {
+    return [self appIconForID:[self selectedAppIconID]];
+}
+
++ (BOOL)hasSavedPetPosition {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    return [defaults objectForKey:KyoTokPetPosXDefaultsKey] != nil &&
+           [defaults objectForKey:KyoTokPetPosYDefaultsKey] != nil;
+}
+
++ (void)getSavedPetPositionX:(double *)outX y:(double *)outY {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (outX) *outX = [defaults doubleForKey:KyoTokPetPosXDefaultsKey];
+    if (outY) *outY = [defaults doubleForKey:KyoTokPetPosYDefaultsKey];
+}
+
++ (void)setSavedPetPositionX:(double)xFrac y:(double)yFrac {
+    double cx = fmin(fmax(xFrac, 0.0), 1.0);
+    double cy = fmin(fmax(yFrac, 0.0), 1.0);
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    [defaults setDouble:cx forKey:KyoTokPetPosXDefaultsKey];
+    [defaults setDouble:cy forKey:KyoTokPetPosYDefaultsKey];
+}
+
++ (void)postPetEvent:(NSString *)event {
+    if (!event.length) return;
+    if (![self boolForKey:@"pet_enabled"]) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokPetEventNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokPetEventKey: event }];
+    });
+}
+
++ (NSMutableDictionary<NSString *, NSNumber *> *)valuesCache {
+    static NSMutableDictionary<NSString *, NSNumber *> *cache;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [NSMutableDictionary dictionary];
+        NSDictionary *stored = [NSUserDefaults.standardUserDefaults dictionaryForKey:KyoTokValuesDefaultsKey];
+        if ([stored isKindOfClass:[NSDictionary class]]) {
+            [stored enumerateKeysAndObjectsUsingBlock:^(id key, id obj, BOOL *stop) {
+                if ([key isKindOfClass:[NSString class]] && [obj isKindOfClass:[NSNumber class]]) {
+                    cache[key] = obj;
+                }
+            }];
+        }
+    });
+    return cache;
+}
+
++ (NSArray<KyoTokSettingItem *> *)liquidSuiteItems {
+    NSMutableArray<KyoTokSettingItem *> *list = [NSMutableArray array];
+    KyoTokSettingItem *repostsItem = [self itemForID:@"lg_reposts"];
+    if (repostsItem) [list addObject:repostsItem];
+    [list addObjectsFromArray:[self itemsForSectionID:@"liquid_suite"]];
+    return [list copy];
+}
+
++ (BOOL)isLiquidSuiteEnabledForKey:(NSString *)subKey {
+    if (!subKey.length) return NO;
+    if ([subKey isEqualToString:@"lg_reposts"]) {
+        return [self boolForKey:@"lg_reposts"];
+    }
+    if ([subKey isEqualToString:@"lg_side_drawer"]) {
+        return [self boolForKey:@"lg_side_drawer"];
+    }
+    if ([subKey isEqualToString:@"lg_panels"]) {
+        return [self boolForKey:@"exp_glass_panels"] ||
+               ([self boolForKey:@"lg_tiktok_master"] && [self boolForKey:@"lg_panels"]);
+    }
+    return [self boolForKey:@"lg_tiktok_master"] && [self boolForKey:subKey];
+}
+
++ (BOOL)isLiquidSuiteExpanded {
+    return [NSUserDefaults.standardUserDefaults boolForKey:KyoTokLiquidSuiteExpandedKey];
+}
+
++ (void)setLiquidSuiteExpanded:(BOOL)expanded {
+    [NSUserDefaults.standardUserDefaults setBool:expanded forKey:KyoTokLiquidSuiteExpandedKey];
+}
+
++ (BOOL)boolForKey:(NSString *)identifier {
+    if (!identifier.length) return NO;
+    @synchronized(self) {
+        NSNumber *val = [self valuesCache][identifier];
+        if (val != nil) {
+            return val.boolValue;
+        }
+    }
+    KyoTokSettingItem *item = [self itemForID:identifier];
+    return item ? item.defaultValue : NO;
+}
+
++ (void)setBool:(BOOL)value forKey:(NSString *)identifier {
+    if (!identifier.length) return;
+    @synchronized(self) {
+        NSMutableDictionary<NSString *, NSNumber *> *cache = [self valuesCache];
+        cache[identifier] = @(value);
+        // Keep floating Liquid Glass and full-bar matte blur mutually exclusive.
+        if (value && [identifier isEqualToString:@"liquid_glass_tabbar"]) {
+            cache[@"tabbar_matte_blur"] = @NO;
+        } else if (value && [identifier isEqualToString:@"tabbar_matte_blur"]) {
+            cache[@"liquid_glass_tabbar"] = @NO;
+        }
+        [NSUserDefaults.standardUserDefaults setObject:[cache copy] forKey:KyoTokValuesDefaultsKey];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: identifier }];
+    });
+}
+
+#pragma mark - Tab bar Liquid Glass settings
+
+static void KyoTokPostTabGlassChange(NSString *key) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: key }];
+    });
+}
+
++ (NSString *)tabGlassStyle {
+    NSString *val = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokTabGlassStyleKey];
+    return [val isEqualToString:@"clear"] ? @"clear" : @"regular";
+}
+
++ (void)setTabGlassStyle:(NSString *)style {
+    NSString *normalized = [style isEqualToString:@"clear"] ? @"clear" : @"regular";
+    [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokTabGlassStyleKey];
+    KyoTokPostTabGlassChange(@"tabGlass_style");
+}
+
++ (NSString *)tabGlassTheme {
+    NSString *val = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokTabGlassThemeKey];
+    if ([val isEqualToString:@"dark"] || [val isEqualToString:@"light"]) return val;
+    return @"auto";
+}
+
++ (void)setTabGlassTheme:(NSString *)theme {
+    NSString *normalized = ([theme isEqualToString:@"dark"] || [theme isEqualToString:@"light"]) ? theme : @"auto";
+    [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokTabGlassThemeKey];
+    KyoTokPostTabGlassChange(@"tabGlass_theme");
+}
+
++ (NSString *)tabGlassTintID {
+    NSString *val = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokTabGlassTintIDKey];
+    if (!val.length) return @"silver";
+    if ([val isEqualToString:@"none"]) return @"none";
+    for (KyoTokAccentOption *opt in [self allAccents]) {
+        if ([opt.identifier isEqualToString:val]) return val;
+    }
+    return @"silver";
+}
+
++ (void)setTabGlassTintID:(NSString *)tintID {
+    NSString *normalized = @"none";
+    if (tintID.length && ![tintID isEqualToString:@"none"]) {
+        for (KyoTokAccentOption *opt in [self allAccents]) {
+            if ([opt.identifier isEqualToString:tintID]) {
+                normalized = opt.identifier;
+                break;
+            }
+        }
+    }
+    [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokTabGlassTintIDKey];
+    KyoTokPostTabGlassChange(@"tabGlass_tint");
+}
+
++ (double)tabGlassTintAlpha {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults objectForKey:KyoTokTabGlassTintAlphaKey] == nil) return 0.14;
+    double val = [defaults doubleForKey:KyoTokTabGlassTintAlphaKey];
+    return fmin(fmax(val, 0.0), 0.45);
+}
+
++ (void)setTabGlassTintAlpha:(double)alpha {
+    double clamped = fmin(fmax(alpha, 0.0), 0.45);
+    [NSUserDefaults.standardUserDefaults setDouble:clamped forKey:KyoTokTabGlassTintAlphaKey];
+    KyoTokPostTabGlassChange(@"tabGlass_tintAlpha");
+}
+
++ (double)tabGlassRadius {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults objectForKey:KyoTokTabGlassRadiusKey] == nil) return 0.0;
+    double val = [defaults doubleForKey:KyoTokTabGlassRadiusKey];
+    if (val <= 0.5) return 0.0;
+    return fmin(fmax(val, 16.0), 34.0);
+}
+
++ (void)setTabGlassRadius:(double)radius {
+    double normalized = (radius <= 0.5) ? 0.0 : fmin(fmax(radius, 16.0), 34.0);
+    [NSUserDefaults.standardUserDefaults setDouble:normalized forKey:KyoTokTabGlassRadiusKey];
+    KyoTokPostTabGlassChange(@"tabGlass_radius");
+}
+
++ (BOOL)tabGlassShadowEnabled {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults objectForKey:KyoTokTabGlassShadowKey] == nil) return YES;
+    return [defaults boolForKey:KyoTokTabGlassShadowKey];
+}
+
++ (void)setTabGlassShadowEnabled:(BOOL)enabled {
+    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:KyoTokTabGlassShadowKey];
+    KyoTokPostTabGlassChange(@"tabGlass_shadow");
+}
+
++ (BOOL)tabGlassPillEnabled {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults objectForKey:KyoTokTabGlassPillKey] == nil) return YES;
+    return [defaults boolForKey:KyoTokTabGlassPillKey];
+}
+
++ (void)setTabGlassPillEnabled:(BOOL)enabled {
+    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:KyoTokTabGlassPillKey];
+    KyoTokPostTabGlassChange(@"tabGlass_pill");
+}
+
++ (double)tabGlassPillAlpha {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults objectForKey:KyoTokTabGlassPillAlphaKey] == nil) return 0.20;
+    double val = [defaults doubleForKey:KyoTokTabGlassPillAlphaKey];
+    return fmin(fmax(val, 0.08), 0.45);
+}
+
++ (void)setTabGlassPillAlpha:(double)alpha {
+    double clamped = fmin(fmax(alpha, 0.08), 0.45);
+    [NSUserDefaults.standardUserDefaults setDouble:clamped forKey:KyoTokTabGlassPillAlphaKey];
+    KyoTokPostTabGlassChange(@"tabGlass_pillAlpha");
+}
+
++ (BOOL)tabGlassAutoFit {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults objectForKey:KyoTokTabGlassAutoFitKey] == nil) return YES;
+    return [defaults boolForKey:KyoTokTabGlassAutoFitKey];
+}
+
++ (void)setTabGlassAutoFit:(BOOL)autoFit {
+    [NSUserDefaults.standardUserDefaults setBool:autoFit forKey:KyoTokTabGlassAutoFitKey];
+    KyoTokPostTabGlassChange(@"tabGlass_autoFit");
+}
+
++ (BOOL)isTabGlassCustomized {
+    return ![[self tabGlassStyle] isEqualToString:@"regular"] ||
+           ![[self tabGlassTheme] isEqualToString:@"auto"] ||
+           ![[self tabGlassTintID] isEqualToString:@"silver"] ||
+           fabs([self tabGlassTintAlpha] - 0.14) > 0.01 ||
+           [self tabGlassRadius] > 0.5 ||
+           ![self tabGlassShadowEnabled] ||
+           ![self tabGlassPillEnabled] ||
+           fabs([self tabGlassPillAlpha] - 0.20) > 0.01 ||
+           ![self tabGlassAutoFit];
+}
+
++ (void)resetTabGlassSettings {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    [defaults removeObjectForKey:KyoTokTabGlassStyleKey];
+    [defaults removeObjectForKey:KyoTokTabGlassThemeKey];
+    [defaults removeObjectForKey:KyoTokTabGlassTintIDKey];
+    [defaults removeObjectForKey:KyoTokTabGlassTintAlphaKey];
+    [defaults removeObjectForKey:KyoTokTabGlassRadiusKey];
+    [defaults removeObjectForKey:KyoTokTabGlassShadowKey];
+    [defaults removeObjectForKey:KyoTokTabGlassPillKey];
+    [defaults removeObjectForKey:KyoTokTabGlassPillAlphaKey];
+    [defaults removeObjectForKey:KyoTokTabGlassAutoFitKey];
+    KyoTokPostTabGlassChange(@"tabGlass_reset");
+}
+
++ (NSString *)tabGlassSummary {
+    NSString *styleName = [[self tabGlassStyle] isEqualToString:@"clear"] ? @"Clear" : @"Tinted";
+    if ([self tabGlassPillEnabled]) {
+        return [NSString stringWithFormat:@"%@ · Пилюля", styleName];
+    }
+    return styleName;
+}
+
++ (double)savedPlaybackRate {
+    double rate = [NSUserDefaults.standardUserDefaults doubleForKey:KyoTokSavedSpeedDefaultsKey];
+    return (rate >= 0.5 && rate <= 3.0) ? rate : 1.0;
+}
+
++ (void)setSavedPlaybackRate:(double)rate {
+    if (rate >= 0.5 && rate <= 3.0) {
+        [NSUserDefaults.standardUserDefaults setDouble:rate forKey:KyoTokSavedSpeedDefaultsKey];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                              object:nil
+                                                            userInfo:@{ KyoTokChangedSettingKey: @"playback_rate" }];
+        });
+    }
+}
+
++ (NSArray<NSString *> *)quickSettingIDs {
+    NSArray *stored = [NSUserDefaults.standardUserDefaults arrayForKey:KyoTokQuickIDsDefaultsKey];
+    NSMutableArray<NSString *> *result = [NSMutableArray array];
+    if ([stored isKindOfClass:[NSArray class]]) {
+        for (id raw in stored) {
+            if (result.count >= KyoTokMaxQuickSettings) break;
+            if ([raw isKindOfClass:[NSString class]] &&
+                [self itemForID:raw] &&
+                ![result containsObject:raw]) {
+                [result addObject:raw];
+            }
+        }
+    }
+    return [result copy];
+}
+
++ (void)setQuickSettingIDs:(NSArray<NSString *> *)identifiers {
+    NSMutableArray<NSString *> *sanitized = [NSMutableArray array];
+    for (id raw in identifiers) {
+        if (sanitized.count >= KyoTokMaxQuickSettings) break;
+        if ([raw isKindOfClass:[NSString class]] &&
+            [self itemForID:raw] &&
+            ![sanitized containsObject:raw]) {
+            [sanitized addObject:raw];
+        }
+    }
+    [NSUserDefaults.standardUserDefaults setObject:sanitized forKey:KyoTokQuickIDsDefaultsKey];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"quick_ids" }];
+    });
+}
+
++ (void)resetAll {
+    @synchronized(self) {
+        [[self valuesCache] removeAllObjects];
+        KyoTokCachedRegionCode = @"";
+        KyoTokCachedAccentID = @"silver";
+        KyoTokCachedPetID = @"cat";
+        KyoTokCachedAvatarShapeID = @"circle";
+        KyoTokCachedAppIconID = @"KyoTokIcon_Classic";
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        [defaults removeObjectForKey:KyoTokValuesDefaultsKey];
+        [defaults removeObjectForKey:KyoTokQuickIDsDefaultsKey];
+        [defaults removeObjectForKey:KyoTokSavedSpeedDefaultsKey];
+        [defaults removeObjectForKey:KyoTokRegionCodeDefaultsKey];
+        [defaults removeObjectForKey:KyoTokAccentIDDefaultsKey];
+        [defaults removeObjectForKey:KyoTokPetIDDefaultsKey];
+        [defaults removeObjectForKey:KyoTokAvatarShapeIDDefaultsKey];
+        [defaults removeObjectForKey:KyoTokAppIconIDDefaultsKey];
+        [defaults removeObjectForKey:KyoTokPetPosXDefaultsKey];
+        [defaults removeObjectForKey:KyoTokPetPosYDefaultsKey];
+        [defaults removeObjectForKey:KyoTokTabGlassStyleKey];
+        [defaults removeObjectForKey:KyoTokTabGlassThemeKey];
+        [defaults removeObjectForKey:KyoTokTabGlassTintIDKey];
+        [defaults removeObjectForKey:KyoTokTabGlassTintAlphaKey];
+        [defaults removeObjectForKey:KyoTokTabGlassRadiusKey];
+        [defaults removeObjectForKey:KyoTokTabGlassShadowKey];
+        [defaults removeObjectForKey:KyoTokTabGlassPillKey];
+        [defaults removeObjectForKey:KyoTokTabGlassPillAlphaKey];
+        [defaults removeObjectForKey:KyoTokTabGlassAutoFitKey];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"__reset__" }];
+    });
+}
+
+@end

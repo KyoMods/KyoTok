@@ -1,0 +1,876 @@
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#import <StoreKit/StoreKit.h>
+#import <AVFoundation/AVFoundation.h>
+#import <CoreMedia/CoreMedia.h>
+#import <math.h>
+#import <objc/runtime.h>
+#import <os/lock.h>
+#import <os/log.h>
+#import "KyoTokHooks.h"
+#import "KyoTokLiquidSuite.h"
+#import "KyoTokSettings.h"
+#import "KyoTokUI.h"
+
+#pragma mark - Forward declarations for TikTok 48.2.0 classes
+
+@interface AWEAwemeStatisticsModel : NSObject
+- (NSNumber *)diggCount;
+- (NSNumber *)commentCount;
+- (NSNumber *)favoriteCount;
+- (NSNumber *)shareCount;
+@end
+
+@interface AWEAwemeModel : NSObject
+- (BOOL)isAds;
+- (BOOL)isAdsOrPseudoAds;
+- (id)adInfo;
+- (id)originAdInfo;
+- (BOOL)canAwesomeSplashShow;
+- (BOOL)isLive;
+- (NSInteger)awemeType;
+- (BOOL)preventDownload;
+- (BOOL)enableHDR;
+- (BOOL)isHDR;
+- (BOOL)isHDR:(BOOL)arg;
+- (BOOL)userDigged;
+- (AWEAwemeStatisticsModel *)statistics;
+@end
+
+@interface AWEAwesomeSplashManager : NSObject
+@end
+
+@interface AWESplashManager : NSObject
+@end
+
+@interface BDASplashManager : NSObject
+@end
+
+@interface AWEVideoModel : NSObject
+- (id)HDRBitrateModels;
+@end
+
+@interface AWEHotListDataController : NSObject
+- (id)dataSource;
+- (void)setDataSource:(id)dataSource;
+@end
+
+@interface TTKFeedTableViewService : NSObject
+- (UITableView *)tableView;
+- (NSInteger)currentPlayIndex;
+- (void)scrollToRowAtIndexPath:(NSIndexPath *)indexPath
+              atScrollPosition:(UITableViewScrollPosition)scrollPosition
+                      animated:(BOOL)animated;
+@end
+
+@interface AWENewFeedTableViewController : UIViewController
+- (void)reload;
+- (void)animatedRefreshWithCompletion:(void (^)(void))completion;
+- (BOOL)canRefresh;
+- (BOOL)isCurrentFeedVCEqualsSelf;
+- (id)dataController;
+- (TTKFeedTableViewService *)tableViewService;
+- (UITableView *)tableView;
+@end
+
+@interface AWEMediaDownloadConfigCommon : NSObject
+- (BOOL)isForbidDownload;
+- (BOOL)needClientWaterMark;
+- (BOOL)serverCaptionWatermark;
+- (id)watermarkConfig;
+- (id)downloadURL;
+- (id)p_clientOrNoWatermarkDownloadURL;
+- (id)liveDownloadURLFrom:(id)arg;
+- (id)p_liveNoWatermarkURLFrom:(id)arg;
+@end
+
+@interface AWEMediaDownloadConfigDownload : AWEMediaDownloadConfigCommon
+@end
+
+@interface AWEMediaDownloadOptions : NSObject
+- (BOOL)allowDownloadWithoutWatermark;
+@end
+
+@interface AWEMediaDownloadWatermarkStage : NSObject
+- (BOOL)shouldRun;
+@end
+
+@interface AWEMediaDownloadAwemeStage : NSObject
+- (BOOL)needAddPhotoAlbumWatermarkByMobile;
+@end
+
+@interface TTKPlaybackSpeedManager : NSObject
+- (double)maintainedRate;
+- (NSArray<NSNumber *> *)speedValues;
+@end
+
+@interface TTVideoEngine : NSObject
++ (void)stopOpenGLESActivity;
++ (void)startOpenGLESActivity;
+- (double)playbackSpeed;
+- (void)setPlaybackSpeed:(double)speed;
+- (NSInteger)scaleMode;
+- (void)setScaleMode:(NSInteger)mode;
+- (BOOL)isEnableBackGroundPlay;
+- (void)setIsEnableBackGroundPlay:(BOOL)enable;
+- (void)play;
+- (void)playVideo;
+@end
+
+@interface AWEVideoPlayerController : NSObject
+- (float)playbackRate;
+- (void)setPlaybackRate:(float)rate;
+- (NSInteger)scalingMode;
+- (void)setScalingMode:(NSInteger)mode;
+- (void)play;
+@end
+
+@interface AWEVideoPlayerView : UIView
+- (void)setScalingMode:(NSInteger)mode;
+- (void)setPlayer:(id)player scaleMode:(NSInteger)mode rotateType:(NSInteger)rotateType;
+@end
+
+@interface TTKMediaVideoPlayerController : NSObject
+- (BOOL)isPlaying;
+- (BOOL)play;
+- (BOOL)pause;
+- (void)pauseWithMethod:(NSUInteger)method;
+- (NSInteger)scalingMode;
+- (void)setScalingMode:(NSInteger)mode;
+@end
+
+@interface TTKMediaPlayerRuntime : NSObject
+- (void)play;
+- (void)pause;
+- (NSInteger)scalingMode;
+- (void)setScalingMode:(NSInteger)mode;
+- (NSInteger)scaleMode;
+- (void)setScaleMode:(NSInteger)mode;
+@end
+
+@interface TTKMediaPlayerEngineComponent : NSObject
+- (void)play;
+- (void)pause;
+- (NSInteger)scaleMode;
+- (void)setScaleMode:(NSInteger)mode;
+@end
+
+@interface TTKMainPlayer : NSObject
+- (BOOL)isPlaying;
+- (void)play;
+- (void)pause;
+- (NSInteger)playerViewScaleMode;
+- (void)setPlayerViewScaleMode:(NSInteger)mode;
+@end
+
+@interface TTKMainOwnPlayer : NSObject
+- (BOOL)isPlaying;
+- (void)play;
+- (void)pause;
+- (void)pause:(BOOL)arg;
+- (NSInteger)scalingMode;
+- (void)setScalingMode:(NSInteger)mode;
+@end
+
+@interface IESOwnPlayerWrapper : NSObject
+- (void)play;
+- (void)pause;
+- (NSInteger)scalingMode;
+- (void)setScalingMode:(NSInteger)mode;
+@end
+
+@interface TTKFeedVideoPlayConfig : NSObject
++ (BOOL)playerStopWhenEnterBackground;
++ (double)playerStopWhenEnterBackgroundDelayTime;
+@end
+
+@interface TTKMediaPlayControlService : NSObject
+@end
+
+@interface TTKMediaStopFuncComponent : NSObject
+@end
+
+@interface TTKMediaPauseFuncComponent : NSObject
+@end
+
+@interface TTKAudioPanelService : NSObject
+@end
+
+@interface TTAVPlayer2 : NSObject
+@end
+
+@interface TTKMediaPlayerViewController_legacy : NSObject
+- (NSInteger)scaleMode;
+- (void)setScaleMode:(NSInteger)mode;
+@end
+
+@interface TTKFeedInteractionPlayerContainerElement : NSObject
+- (NSInteger)p_effectivePlayerScalingMode;
+- (void)p_syncPlayerScalingModeForCurrentSizeAtSite:(id)site;
+- (void)setAppliedPlayerScalingModeValue:(id)value;
+- (BOOL)p_shouldReserveSmallDeviceBottomSpaceForViewportSize:(CGSize)size;
+- (CGRect)p_playerContainerFrameByApplyingSmallDeviceBottomSpaceToBaseFrame:(CGRect)baseFrame
+                                                                   hostView:(UIView *)hostView
+                                                                      style:(NSUInteger *)style;
+- (CGAffineTransform)p_videoGeometryTransform;
+@end
+
+@interface TTKFeedDynamicVideoLayoutHelper : NSObject
+@end
+
+@interface TTKFeedPlayControlService : NSObject
+@end
+
+@interface TTKFeedDetailPlayControlService : NSObject
+@end
+
+@interface TTKFeedPlayerResourceReleaseComponent : NSObject
+@end
+
+@interface TTKFeedLiveTabCollectionViewController : UIViewController
+@end
+
+@interface TTKFeedLiveTabPlayControlService : NSObject
+@end
+
+@interface TTVideoEngineSYSAVPlayer : NSObject
+@end
+
+@interface TTKMediaMusicComponent : NSObject
+@end
+
+@interface TTKFeedPlayerPlayDefaultInterceptor : NSObject
+- (NSInteger)videoContentMode;
+- (NSInteger)coverContentMode;
+@end
+
+@interface TTKFWTFPlayerScaleInterceptor : NSObject
+- (NSInteger)videoContentMode;
+- (NSInteger)coverContentMode;
+@end
+
+@interface AWEAwemeBaseViewController : UIViewController
+- (void)hideInteractionViews:(BOOL)hide;
+- (void)setPureMode:(BOOL)pureMode;
+- (void)setPureMode:(BOOL)pureMode animated:(BOOL)animated;
+- (void)playerWillLoopPlaying:(id)player;
+- (void)willResignActive;
+@end
+
+@interface AWEFeedCellViewController : AWEAwemeBaseViewController
+@end
+
+@interface TTKPlayInteractionAutoScrollManager : NSObject
+@end
+
+@protocol KyoTokViewProviding <NSObject>
+@optional
+- (UIView *)view;
+- (UIView *)customView;
+@end
+
+@protocol KyoTokDockGlassFactory <NSObject>
++ (UIVisualEffect *)effectWithStyle:(NSInteger)style;
+@end
+
+@protocol KyoTokDockGlassConfigurable <NSObject>
+@property (nonatomic, getter=isInteractive) BOOL interactive;
+@end
+
+@interface TTKTabBar : UIView
+- (NSArray<UIView *> *)buttons;
+- (UIView *)backgroundView;
+- (UIView *)bgView;
+- (UIView *)separatorLine;
+- (void)updateBackgroundColor:(UIColor *)color;
+@end
+
+@interface TTKTabBarController : UIViewController
+- (UIView *)tabBar;
+- (UIView *)visualTabBar;
+- (NSInteger)selectedIndex;
+@end
+
+@interface AWEFeedContainerViewController : UIViewController
+- (UIView *)tabContainerView;
+- (UIView *)topTabControlView;
+- (UIView *)tabControl;
+- (UIView *)searchEntranceView;
+- (UIView *)searchEntranceBar;
+- (UIView *)MTLiveEntranceView;
+- (UIView *)coinStudioEntranceView;
+- (UIView *)specialEventEntranceView;
+- (UIView *)teenModeEntranceView;
+- (UIView *)sharePlayEntranceView;
+- (NSArray *)leftFeedTabCornerItems;
+- (NSArray *)rightFeedTabCornerItems;
+- (NSArray *)feedTabCornerItems;
+- (NSArray *)leftTabCornerItems;
+- (NSArray *)rightTabCornerItems;
+@end
+
+@interface TTKFeedInteractionViewElement : NSObject
+- (UIView *)viewIfLoaded;
+- (void)setAlpha:(double)alpha animated:(BOOL)animated;
+- (void)setElementViewAlpha:(double)alpha withContext:(id)context;
+@end
+
+@interface TTKFeedInteractionRightContainerElement : TTKFeedInteractionViewElement
+@end
+
+@interface TTKFeedInteractionLeftContainerElement : TTKFeedInteractionViewElement
+@end
+
+@interface TTKFeedInteractionBottomActionContainerElement : TTKFeedInteractionViewElement
+@end
+
+@interface TTKFeedInteractionTopContainerElement : TTKFeedInteractionViewElement
+@end
+
+@interface AWEPlayInteractionBottomElement : TTKFeedInteractionViewElement
+@end
+
+@interface AWEFeedVideoButton : UIView
+- (UILabel *)label;
+- (NSString *)labelString;
+- (UIImageView *)aweImageView;
+- (UIImageView *)buttonImageView;
+- (NSInteger)feedVideoButtonType;
+- (void)setImage:(UIImage *)image;
+- (void)setImage:(UIImage *)image skipTemplate:(BOOL)skipTemplate;
+- (void)setLabelString:(NSString *)labelString;
+- (void)setLabelString:(NSString *)labelString fontSize:(double)fontSize maxWidth:(double)maxWidth;
+- (void)setLabelStringWithNumber:(NSInteger)number needLocalFormat:(BOOL)needLocalFormat maxWidth:(double)maxWidth;
+- (void)p_invalidatePerfLabelCache;
+- (double)perfLastMaxWidth;
+- (BOOL)perfLastNeedLocal;
+- (void)setEnableHDR:(BOOL)enable;
+- (void)_onTouchBegin;
+- (void)_onTouchUpInside;
+@end
+
+@interface TTKFeedInteractionLikeManager : NSObject
+- (id)model;
+- (void)onLikeButtonClicked;
+- (void)onLikeButtonClickedWithEnterMethod:(id)method;
+- (void)onVideoPlayerViewDoubleClicked:(CGPoint)point inView:(id)view;
+@end
+
+@interface TTKPlayInteractionLikeElement : TTKFeedInteractionViewElement
+- (void)enableFeedButtonHDR:(BOOL)enable;
+- (AWEFeedVideoButton *)i18nTitleButton;
+@end
+
+@interface AWEPlayInteractionCommentElement : TTKFeedInteractionViewElement
+- (AWEFeedVideoButton *)commentButton;
+@end
+
+@interface TTKPlayInteractionFavoriteElement : TTKFeedInteractionViewElement
+- (AWEFeedVideoButton *)favoriteButton;
+- (void)playFavoriteAnimation;
+- (void)playUnfavoriteAnimation;
+- (void)playNativeFavoriteAnimation:(BOOL)favorited;
+- (void)setIconToFavorite;
+- (void)setIconToUnfavorite;
+- (void)buttonClicked;
+@end
+
+@interface TTKFavoriteAnimationNativeView : UIView
+- (void)updateImagesForFavorited:(BOOL)favorited;
+- (void)playFavoriteAnimationWithCompletion:(void (^)(void))completion;
+- (void)playUnfavoriteAnimationWithCompletion:(void (^)(void))completion;
+@end
+
+@protocol TTKLikeAnimationHelperDelegate <NSObject>
+@optional
+- (void)likeAnimationHelperWillPlayLikeAnimation:(id)helper;
+- (void)likeAnimationHelperWillPlayDisLikeAnimation:(id)helper;
+- (void)likeAnimationHelperDidPlayLikeAnimation:(id)helper;
+- (void)likeAnimationHelperDidPlayDisLikeAnimation:(id)helper;
+@end
+
+@interface TTKLikeAnimationNativeView : UIView
+- (void)updateLikeImageView:(BOOL)liked;
+- (void)playLikeAnimationWithCompletion:(void (^)(void))completion;
+- (void)playUnLikeAnimationWithCompletion:(void (^)(void))completion;
+@end
+
+@interface TTKLikeAnimationHelper : NSObject
+@property (nonatomic, weak) id<TTKLikeAnimationHelperDelegate> delegate;
+- (UIView *)targetView;
+- (UIView *)iconView;
+- (void)playLikeAnimationWithIconView:(UIView *)iconView;
+- (void)playDislikeAnimationWithIconView:(UIView *)iconView;
+- (void)playLikeAnimation;
+- (void)playDislikeAnimation;
+- (void)playWiggleAnimationWithIconView:(UIView *)iconView;
+@end
+
+@interface AWEPlayInteractionShareElement : TTKFeedInteractionViewElement
+- (AWEFeedVideoButton *)shareButton;
+@end
+
+@interface AWERouter : NSObject
+@end
+
+@interface AWEInternationalFormatter : NSObject
+@end
+
+@interface AWEExtensionInternationalFormatter : NSObject
+@end
+
+@interface ACCInternationalFormatter : NSObject
+@end
+
+@interface BDLocalization : NSObject
+@end
+
+@interface TUXLocaleFormatUtils : NSObject
+@end
+
+@interface TTKCommentCountFormatter : NSObject
+@end
+
+@interface TTKInboxCountFormatter : NSObject
+@end
+
+@interface TIKTOKProfileSocialStatisticView : UIView
+@end
+
+@interface TIKTOKSocialStatisticViewController : UIViewController
+@end
+
+@interface TUXNumberFormatter : NSObject
+@end
+
+@interface TUXPartialCapabilityProvider : NSObject
+@end
+
+@interface TTKSearchNumberFormatter : NSObject
+@end
+
+@interface AWEDateTimeFormatter : NSObject
+@end
+
+@interface AWEExtensionDateFormatter : NSObject
+@end
+
+@interface TIMPBAutoFallbackRequest : NSObject
+@end
+
+@interface TIMOConversation : NSObject
+- (NSUInteger)unreadCount;
+- (void)markAllMessagesAsReadWithMode:(NSUInteger)mode completion:(void (^)(NSError *))completion;
+@end
+
+@interface TIMOConversationsDataSource : NSObject
+- (NSArray *)currentConversations;
+@end
+
+@interface AWEIMMessage : NSObject
+- (double)createTimeInterval;
+- (NSInteger)createTime;
+@end
+
+@interface AWEIMMessageBaseCellViewModel : NSObject
+- (AWEIMMessage *)message;
+- (AWEIMMessage *)getUnderlyingMessage;
+@end
+
+@interface AWEIMUserMessageCellView : UIView
+- (AWEIMMessage *)message;
+- (AWEIMMessageBaseCellViewModel *)cellViewModel;
+- (UIView *)displayBubbleView;
+- (UIView *)mainBubbleView;
+@end
+
+@interface AWEPlayInteractionUserAvatarElementViewModel : NSObject
+- (NSUInteger)followStatus;
+- (void)onFollowViewClicked:(id)sender;
+@end
+
+@interface AWEPlayInteractionUserAvatarElement : TTKFeedInteractionViewElement
+- (AWEPlayInteractionUserAvatarElementViewModel *)viewModel;
+- (NSString *)authorDisplayName;
+- (BOOL)canFollowAuthor;
+- (void)onFollowViewClicked:(id)sender;
+@end
+
+@interface IESMMCameraConfig : NSObject
+- (NSUInteger)preferedFrameRate;
+- (void)setPreferedFrameRate:(NSUInteger)fps;
+- (NSUInteger)preferedMinFrameRate;
+- (void)setPreferedMinFrameRate:(NSUInteger)fps;
+- (NSUInteger)cameraDropFps;
+- (void)setCameraDropFps:(NSUInteger)fps;
+- (BOOL)enablePhotoCaptureFormat;
+- (void)setEnablePhotoCaptureFormat:(BOOL)enable;
+- (BOOL)enableDarkLightOptimize;
+- (void)setEnableDarkLightOptimize:(BOOL)enable;
+- (BOOL)enableVEAdaptivePerf;
+- (void)setEnableVEAdaptivePerf:(BOOL)enable;
+- (BOOL)disableSquareCapture;
+- (void)setDisableSquareCapture:(BOOL)disable;
+@end
+
+@interface IESMMCaptureKitConfig : NSObject
+- (NSUInteger)maxFrameRate;
+- (void)setMaxFrameRate:(NSUInteger)fps;
+- (NSUInteger)minFrameRate;
+- (void)setMinFrameRate:(NSUInteger)fps;
+- (NSInteger)cameraOutputHighFrameRate;
+- (void)setCameraOutputHighFrameRate:(NSInteger)fps;
+- (BOOL)enablePhotoCaptureFormat;
+- (void)setEnablePhotoCaptureFormat:(BOOL)enable;
+- (BOOL)enableDarkLightOptimize;
+- (void)setEnableDarkLightOptimize:(BOOL)enable;
+- (BOOL)disableSquareCapture;
+- (void)setDisableSquareCapture:(BOOL)disable;
+@end
+
+@interface IESMMParamModule : NSObject
+@end
+
+@interface VEAdaptivePerfManager : NSObject
+@end
+
+@interface VEMovieWriterUnit : NSObject
+@end
+
+@interface VEVTMovieWriterUnit : NSObject
+@end
+
+@interface VEMovieWriterWrapper : NSObject
+@end
+
+@interface IESMMStoryConfig : NSObject
+@end
+
+@interface ACCMainShootAdaptivePreviewPolicyHub : NSObject
+@end
+
+@interface ACCMainShootCameraConfigVEAdaptivePolicy : NSObject
+@end
+
+@interface IESMMARCamera : NSObject
+@end
+
+@interface VERecorderSession : NSObject
+- (void)enableHighFramerate:(NSInteger)fps;
+@end
+
+@interface VEAdaptiveFrameRateController : NSObject
+@end
+
+@interface VERecorderSplitUnit : NSObject
+@end
+
+@interface VEMoviePlayer : NSObject
+@end
+
+@interface VEPlayerUnit : NSObject
+@end
+
+@interface IESMediaInfo : NSObject
+@end
+
+@interface VEEditorSessionConfig : NSObject
+@end
+
+@interface ACCNLEEditPreviewWrapper : NSObject
+@end
+
+@interface IESMMCaptureKit : NSObject
+- (BOOL)p_configureCameraFormatForHighFpsWithMaxFps:(NSInteger)maxFps minFps:(NSInteger)minFps;
+- (void)chooseBestFormatWithMaxFps:(NSInteger)maxFps minFps:(NSInteger)minFps;
+- (void)setFrameRate:(NSUInteger)fps;
+- (void)setFrameRateWithMinimum:(NSUInteger)minFps maximum:(NSUInteger)maxFps;
+- (void)setSessionPreset:(id)preset;
+@end
+
+@interface VEVideoConfig : NSObject
+- (NSInteger)targetFPS;
+- (void)setTargetFPS:(NSInteger)fps;
+@end
+
+@interface ACCABTestTiktok : NSObject
+- (NSInteger)shootCameraRefinePreferredFPS:(BOOL)arg1 isBackCamera:(BOOL)isBack enableHighFps:(BOOL)enableHigh;
+@end
+
+@interface ACCCameraControlWrapper : NSObject
+- (void)resetPreferredFrameRate:(NSUInteger)fps;
+@end
+
+@interface ACCMainShootPolicyRecorderRoute : NSObject
++ (void)resetPreferredFrameRate:(NSUInteger)fps recorder:(id)recorder publishModel:(id)model;
++ (void)resetPreferredFrameRate:(NSUInteger)fps cameraControl:(id)control publishModel:(id)model;
+@end
+
+@interface ACCMainShootAdaptivePerfEngine : NSObject
+- (NSInteger)maxSupportedFPS;
+- (void)setMaxSupportedFPS:(NSInteger)fps;
+- (NSInteger)minSupportedFPS;
+- (void)setMinSupportedFPS:(NSInteger)fps;
+- (NSInteger)p_calculateUpdatedCameraFPS:(NSInteger)fps avgProcessFrameTime:(double)time FpsChangeMode:(NSInteger)mode;
+@end
+
+@interface ACCMainShootPolicySnapshot : NSObject
+- (NSInteger)targetCaptureFPS;
+@end
+
+@interface ACCCameraSourceWriter : NSObject
+- (void)setWriteFps:(NSInteger)fps;
+@end
+
+@interface AWEVideoRecordOutputParameter : NSObject
++ (NSUInteger)editVideoDefaultFrameRate;
++ (NSUInteger)editVideoMaximumFrameRate;
+- (NSUInteger)editVideoDefaultFrameRate;
+- (NSUInteger)editVideoMaximumFrameRate;
+- (void)setEditVideoDefaultFrameRate:(NSUInteger)fps;
+- (void)setEditVideoMaximumFrameRate:(NSUInteger)fps;
+@end
+
+@interface AWEUserWorkCollectionViewCell : UICollectionViewCell
+- (UIImageView *)imageView;
+@end
+
+@interface AWEDetailAwemeCollectionViewCell : UICollectionViewCell
+- (UIImageView *)imageView;
+- (UIImageView *)coverImageView;
+@end
+
+@interface BDImageView : UIImageView
+@end
+
+@interface TTKStoryAvatarView : UIView
+- (UIView *)contentView;
+- (UIView *)border;
+- (UIView *)innerBorder;
+@end
+
+@interface TTKAvatarRingView : UIView
+@end
+
+@interface TTKCommentAvatarView : UIView
+- (CALayer *)borderLayer;
+@end
+
+@interface AWEIMAvatarView : UIView
+- (UIView *)imageView;
+@end
+
+@interface TTKAvatarSocialAvatarView : UIView
+- (UIView *)avatarView;
+@end
+
+@interface AWEPlayInteractionUserAvatarView : UIView
+- (UIView *)userAvatarView;
+@end
+
+@interface TTKProfileAvatarNormalComponent : NSObject
+- (UIView *)avatar;
+- (UIView *)getCurrentAvatar;
+@end
+
+@interface TTKTabBarButton : UIButton
+@end
+
+@interface TTKTabBarButtonDefaultContentView : UIView
+@end
+
+@interface TTKTransitionTabBarSnapshotHelper : NSObject
+@end
+
+@interface TTKTabBarLiquidGlassConfig : NSObject
+@end
+
+@interface AWEABTestManager : NSObject
++ (instancetype)sharedManager;
++ (instancetype)sharedInstance;
+- (NSDictionary *)stableValues;
+@end
+
+@interface BDABTestManager : NSObject
++ (instancetype)sharedManager;
++ (instancetype)sharedInstance;
++ (id)getExperimentValueForKey:(id)key withExposure:(BOOL)exposure;
+- (NSDictionary *)experiments;
+@end
+
+@interface TTKIOS26LiquidGlassSwitch : NSObject
+@end
+
+@interface TTKPhotoModeABTest : NSObject
+@end
+
+@interface TTKVisualSearchAppearanceConfig : NSObject
+@end
+
+@interface AWEFeedInteractionElementScreenAdaptor : NSObject
+@end
+
+@interface TTKBizUIComponentDependencyImpl : NSObject
+@end
+
+@interface TTKPhotoModeNeutralBackdropCoordinator : NSObject
+@end
+
+@interface TUXAppInfoUtils : NSObject
+@end
+
+@interface TUXExperiments : NSObject
+@end
+
+@interface TTKFeedTabConfig : NSObject
+@end
+
+@interface TTKFeedTopTabUIConfig : NSObject
+@end
+
+@interface TTKInboxConfig : NSObject
+@end
+
+@interface TTKAutoPickABConfig : NSObject
+@end
+
+@interface TTKClientABTest : NSObject
+@end
+
+@interface TTKStoryNetworkService : NSObject
+@end
+
+@interface TTKStoryManager : NSObject
+@end
+
+@interface AWEIMBaseSingleConversationFeatureConfig : NSObject
+@end
+
+@interface AWEIMBaseGroupConversationFeatureConfig : NSObject
+@end
+
+@interface AWEIMPublicGroupConversationFeatureConfig : NSObject
+@end
+
+@interface AWEIMStrangerConversationFeatureConfig : NSObject
+@end
+
+@interface KyoTokYYTextLayoutLike : NSObject
+- (NSAttributedString *)text;
+@end
+
+@interface AWEPlayInteractionDescriptionLabel : UIView
+- (NSString *)text;
+- (NSAttributedString *)attributedText;
+- (id)textLayout;
+@end
+
+@interface AWECommentModel : NSObject
+- (NSString *)content;
+@end
+
+@interface TTKCommentCellInteractorDelegator : NSObject
+@end
+
+@interface TTKStoreRegionService : NSObject
+@end
+
+@interface TTKStoreRegionModel : NSObject
+@end
+
+@interface BDInstallGlobalConfig : NSObject
+@end
+
+@interface TTInstallIDManager : NSObject
+@end
+
+@interface TTNetworkManager : NSObject
+@end
+
+@interface TTLHAppBaseInfo : NSObject
+@end
+
+@interface AWESecurity : NSObject
+@end
+
+@interface CTCarrier : NSObject
+@end
+
+
+#pragma mark - Shared state & weak registries
+
+FOUNDATION_EXTERN const CGFloat KyoTokOLEDBarAlpha;
+FOUNDATION_EXTERN const CGFloat KyoTokOLEDHUDAlpha;
+FOUNDATION_EXTERN BOOL KyoTokSettingOLEDAlpha;
+
+FOUNDATION_EXTERN void KyoTokWeakAdd(NSHashTable *table, id obj);
+FOUNDATION_EXTERN NSArray *KyoTokWeakAll(NSHashTable *table);
+
+FOUNDATION_EXTERN NSHashTable<AWEAwemeBaseViewController *> *KyoTokActiveFeedControllers(void);
+FOUNDATION_EXTERN NSHashTable<TTKTabBar *> *KyoTokActiveTabBars(void);
+FOUNDATION_EXTERN NSHashTable<TTKTabBarController *> *KyoTokActiveTabBarControllers(void);
+FOUNDATION_EXTERN NSHashTable<AWEFeedContainerViewController *> *KyoTokActiveFeedContainers(void);
+FOUNDATION_EXTERN NSHashTable<TTKFeedInteractionViewElement *> *KyoTokActiveHUDElements(void);
+FOUNDATION_EXTERN NSMapTable<id, id> *KyoTokElementModelMap(void);
+FOUNDATION_EXTERN NSMapTable<AWEFeedVideoButton *, NSNumber *> *KyoTokVideoButtonNumbers(void);
+FOUNDATION_EXTERN NSHashTable<AWENewFeedTableViewController *> *KyoTokActiveFeedTables(void);
+FOUNDATION_EXTERN NSHashTable<AWEHotListDataController *> *KyoTokActiveDataControllers(void);
+FOUNDATION_EXTERN NSHashTable<TTVideoEngine *> *KyoTokActiveVideoEngines(void);
+FOUNDATION_EXTERN NSHashTable<TTKMediaVideoPlayerController *> *KyoTokActiveMediaControllers(void);
+FOUNDATION_EXTERN NSHashTable<TTKMediaPlayerRuntime *> *KyoTokActivePlayerRuntimes(void);
+FOUNDATION_EXTERN NSHashTable<TTKMediaPlayerEngineComponent *> *KyoTokActiveEngineComponents(void);
+FOUNDATION_EXTERN NSHashTable<TTKMainPlayer *> *KyoTokActiveMainPlayers(void);
+FOUNDATION_EXTERN NSHashTable<TTKMainOwnPlayer *> *KyoTokActiveMainOwnPlayers(void);
+FOUNDATION_EXTERN NSHashTable<IESOwnPlayerWrapper *> *KyoTokActiveOwnWrappers(void);
+FOUNDATION_EXTERN NSHashTable<TTKFeedInteractionPlayerContainerElement *> *KyoTokActivePlayerContainers(void);
+FOUNDATION_EXTERN NSHashTable<TIMOConversationsDataSource *> *KyoTokActiveConversationSources(void);
+FOUNDATION_EXTERN NSHashTable<TIMOConversation *> *KyoTokActiveConversations(void);
+FOUNDATION_EXTERN NSHashTable<AWEIMUserMessageCellView *> *KyoTokActiveChatCells(void);
+FOUNDATION_EXTERN NSHashTable<UICollectionViewCell *> *KyoTokActiveCoverCells(void);
+
+#pragma mark - Shared utilities & live setting updates
+
+FOUNDATION_EXTERN UIViewController *KyoTokTopHostViewController(void);
+FOUNDATION_EXTERN AWENewFeedTableViewController *KyoTokCurrentFeedTableController(void);
+FOUNDATION_EXTERN NSString *KyoTokFormatExactNumber(NSInteger number);
+FOUNDATION_EXTERN NSString *KyoTokFormatExactTimestamp(double timestamp);
+FOUNDATION_EXTERN BOOL KyoTokLooksLikeAbbreviatedCount(NSString *text);
+FOUNDATION_EXTERN void KyoTokTriggerSwipeHapticIfEnabled(void);
+FOUNDATION_EXTERN void KyoTokTriggerTabHapticIfEnabled(void);
+FOUNDATION_EXTERN void KyoTokApplyLiveVisualSettings(void);
+FOUNDATION_EXTERN void KyoTokPerformFeedRefresh(BOOL fullNetworkRefresh, NSString *toastText);
+FOUNDATION_EXTERN void KyoTokScheduleFeedRefresh(BOOL fullNetworkRefresh, NSString *toastText);
+FOUNDATION_EXTERN void KyoTokHandleSettingChanged(NSString *changed);
+
+#pragma mark - Cross-domain hook helpers
+
+FOUNDATION_EXTERN id KyoTokFilterFeedArray(id array);
+FOUNDATION_EXTERN BOOL KyoTokHasDimmedAncestor(UIView *view);
+FOUNDATION_EXTERN void KyoTokApplyOLEDToTabBarController(TTKTabBarController *tabVC, BOOL oledDim);
+FOUNDATION_EXTERN void KyoTokApplyOLEDToContainer(AWEFeedContainerViewController *container, BOOL oledDim);
+FOUNDATION_EXTERN void KyoTokApplyOLEDToAllHUDElements(BOOL oledDim);
+FOUNDATION_EXTERN void KyoTokRefreshActiveVideoButtons(void);
+
+FOUNDATION_EXTERN void KyoTokApplyTabBarGlassToAll(BOOL animated);
+
+FOUNDATION_EXTERN void KyoTokEnsureBackgroundAudioSession(void);
+FOUNDATION_EXTERN void KyoTokHandleAppWillResignActive(void);
+FOUNDATION_EXTERN void KyoTokHandleAppDidEnterBackground(void);
+FOUNDATION_EXTERN void KyoTokHandleAppWillEnterForeground(void);
+FOUNDATION_EXTERN void KyoTokApplyLiveVideoEngineSettings(void);
+FOUNDATION_EXTERN void KyoTokApplyLivePlaybackRate(void);
+
+FOUNDATION_EXTERN void KyoTokApplyRoundedCoverToCell(UICollectionViewCell *cell, BOOL rounded);
+FOUNDATION_EXTERN void KyoTokApplyLiveAvatarShapes(void);
+
+FOUNDATION_EXTERN void KyoTokUpdateChatTimestampForCell(AWEIMUserMessageCellView *cell);
+
+#pragma mark - Domain hook initializers
+
+FOUNDATION_EXTERN void KyoTokInitFeedHooks(void);
+FOUNDATION_EXTERN void KyoTokInitTabBarHooks(void);
+FOUNDATION_EXTERN void KyoTokInitPlayerHooks(void);
+FOUNDATION_EXTERN void KyoTokInitSocialHooks(void);
+FOUNDATION_EXTERN void KyoTokInitCameraHooks(void);
+FOUNDATION_EXTERN void KyoTokInitVisualHooks(void);
+FOUNDATION_EXTERN void KyoTokInitSystemHooks(void);
