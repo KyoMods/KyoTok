@@ -953,15 +953,9 @@
 
 - (void)addAppIconPickerCard {
     NSArray<KyoTokAppIconOption *> *icons = [KyoTokSettings allAppIcons];
-    NSString *liveAltName = UIApplication.sharedApplication.supportsAlternateIcons
-        ? UIApplication.sharedApplication.alternateIconName
-        : nil;
-    KyoTokAppIconOption *active = [KyoTokSettings appIconForBundleName:liveAltName];
-    if (![active.identifier isEqualToString:[KyoTokSettings selectedAppIconID]] &&
-        UIApplication.sharedApplication.supportsAlternateIcons) {
-        // Keep picker visually synced with actual Home Screen icon.
-        active = [KyoTokSettings appIconForBundleName:liveAltName];
-    }
+    // Rely on persisted selection updated inside setAlternateIconName's completion handler;
+    // UIApplication.alternateIconName can remain stale right after switching on iOS 26/27.
+    KyoTokAppIconOption *active = [KyoTokSettings activeAppIconOption];
     UIColor *accent = KyoTokAccentColor();
     UIColor *checkInk = KyoTokInkOnAccent(accent);
 

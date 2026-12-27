@@ -965,10 +965,6 @@ static NSString *KyoTokCachedAvatarShapeID = nil;
                                        name:@"Классик"
                              bundleIconName:nil
                             previewFileName:@"KyoTokIcon_Classic60x60@3x.png"],
-            [KyoTokAppIconOption iconWithID:@"KyoTokIcon_TikTok"
-                                       name:@"TikTok"
-                             bundleIconName:@"KyoTokIcon_TikTok"
-                            previewFileName:@"KyoTokIcon_TikTok60x60@3x.png"],
             [KyoTokAppIconOption iconWithID:@"KyoTokIcon_OLED"
                                        name:@"OLED"
                              bundleIconName:@"KyoTokIcon_OLED"
@@ -1001,6 +997,10 @@ static NSString *KyoTokCachedAvatarShapeID = nil;
                                        name:@"Рождество"
                              bundleIconName:@"KyoTokIcon_Christmas"
                             previewFileName:@"KyoTokIcon_Christmas60x60@3x.png"],
+            [KyoTokAppIconOption iconWithID:@"KyoTokIcon_TikTok"
+                                       name:@"TikTok"
+                             bundleIconName:@"KyoTokIcon_TikTok"
+                            previewFileName:@"KyoTokIcon_TikTok60x60@3x.png"],
         ];
     });
     return icons;

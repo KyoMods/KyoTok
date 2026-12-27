@@ -896,8 +896,9 @@ static NSUInteger KyoTokToastGeneration = 0;
     }
 
     NSString *currentName = app.alternateIconName;
-    BOOL alreadyActive = (chosen.bundleIconName == nil && currentName == nil) ||
-                         (chosen.bundleIconName != nil && [chosen.bundleIconName isEqualToString:currentName]);
+    BOOL iconMatchesSystem = (chosen.bundleIconName == nil && currentName == nil) ||
+                             (chosen.bundleIconName != nil && [chosen.bundleIconName isEqualToString:currentName]);
+    BOOL alreadyActive = [chosen.identifier isEqualToString:[KyoTokSettings selectedAppIconID]] && iconMatchesSystem;
     if (alreadyActive) {
         UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleSoft];
         [haptic impactOccurred];
@@ -921,7 +922,8 @@ static NSUInteger KyoTokToastGeneration = 0;
             [fb notificationOccurred:UINotificationFeedbackTypeSuccess];
             [KyoTokSettings setSelectedAppIconID:chosen.identifier];
             [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Иконка: %@", chosen.name]];
-            os_log(OS_LOG_DEFAULT, "KyoTok app icon = %{public}@", chosen.identifier);
+            os_log(OS_LOG_DEFAULT, "KyoTok app icon = %{public}@ (system=%{public}@)",
+                   chosen.identifier, UIApplication.sharedApplication.alternateIconName ?: @"primary");
         });
     }];
 }
