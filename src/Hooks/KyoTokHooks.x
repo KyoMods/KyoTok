@@ -6,6 +6,7 @@ void KyoTokInitFeatureHooks(void) {
     KyoTokInitTabBarHooks();
     KyoTokInitPlayerHooks();
     KyoTokInitSocialHooks();
+    KyoTokInitCommentHooks();
     KyoTokInitCameraHooks();
     KyoTokInitVisualHooks();
     KyoTokInitSystemHooks();
@@ -36,12 +37,14 @@ void KyoTokInitFeatureHooks(void) {
                      queue:nil
                 usingBlock:^(NSNotification *note) {
         KyoTokHandleAppWillEnterForeground();
+        KyoTokScheduleAutoStreakCheck();
     }];
     [nc addObserverForName:UISceneDidActivateNotification
                     object:nil
                      queue:nil
                 usingBlock:^(NSNotification *note) {
         KyoTokHandleAppWillEnterForeground();
+        KyoTokScheduleAutoStreakCheck();
     }];
     [nc addObserverForName:UIApplicationWillResignActiveNotification
                     object:nil
@@ -60,12 +63,15 @@ void KyoTokInitFeatureHooks(void) {
                      queue:nil
                 usingBlock:^(NSNotification *note) {
         KyoTokHandleAppWillEnterForeground();
+        KyoTokScheduleAutoStreakCheck();
     }];
     [nc addObserverForName:UIApplicationDidBecomeActiveNotification
                     object:nil
                      queue:nil
                 usingBlock:^(NSNotification *note) {
         KyoTokHandleAppWillEnterForeground();
+        KyoTokScheduleAutoStreakCheck();
     }];
+    KyoTokScheduleAutoStreakCheck();
     os_log(OS_LOG_DEFAULT, "KyoTok hooks initialized");
 }

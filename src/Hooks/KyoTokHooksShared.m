@@ -437,6 +437,35 @@ void KyoTokHandleSettingChanged(NSString *changed) {
     } else if ([changed isEqualToString:@"tabbar_matte_blur"]) {
         KyoTokApplyTabBarGlassToAll(NO);
         [KyoTokGlassPanel showToast:@"Перезапусти TikTok для мата и блюра"];
+    } else if ([changed isEqualToString:@"auto_streak"]) {
+        if ([KyoTokSettings boolForKey:@"auto_streak"]) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                KyoTokRenewStreaksNow(NO);
+            });
+        }
+    } else if ([changed isEqualToString:@"streak_payload"]) {
+        [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Огонёк: %@", [KyoTokSettings streakSummary]]];
+    } else if ([changed isEqualToString:@"auto_repost_own"] ||
+               [changed isEqualToString:@"auto_like_own"]) {
+        BOOL on = [KyoTokSettings boolForKey:changed];
+        NSString *label = [changed isEqualToString:@"auto_repost_own"] ? @"Авторепост" : @"Автолайк";
+        [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"%@ %@", label, on ? @"включён" : @"выключен"]];
+        if (on) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                KyoTokProcessOwnVideosNow(NO);
+            });
+        }
+    } else if ([changed isEqualToString:@"profile_effect"]) {
+        KyoTokProfileEffectOption *eff = [KyoTokSettings activeProfileEffectOption];
+        [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Эффект профиля: %@", eff.name]];
+    } else if ([changed isEqualToString:@"show_disliked_comments"]) {
+        BOOL on = [KyoTokSettings boolForKey:@"show_disliked_comments"];
+        [KyoTokGlassPanel showToast:(on ? @"Скрытые комментарии показаны" : @"Скрытие дизлайкнутых включено")];
+    } else if ([changed isEqualToString:@"comment_search"]) {
+        BOOL on = [KyoTokSettings boolForKey:@"comment_search"];
+        [KyoTokGlassPanel showToast:(on ? @"Поиск по комментариям включён" : @"Поиск по комментариям выключен")];
     } else if ([changed isEqualToString:@"comment_repost"] ||
                [changed isEqualToString:@"own_repost"] ||
                [changed isEqualToString:@"repost_add_text"] ||

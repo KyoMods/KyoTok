@@ -413,6 +413,7 @@ static NSUInteger KyoTokToastGeneration = 0;
         (([changed isEqualToString:@"pet_id"] ||
           [changed isEqualToString:@"avatar_shape"] ||
           [changed isEqualToString:@"app_icon"] ||
+          [changed isEqualToString:@"profile_effect"] ||
           [changed isEqualToString:@"liquid_glass_tabbar"] ||
           [changed isEqualToString:@"tabbar_matte_blur"]) &&
          ([self.activeSectionID isEqualToString:@"appearance"] ||
@@ -420,7 +421,9 @@ static NSUInteger KyoTokToastGeneration = 0;
         (([changed isEqualToString:@"exp_glass_panels"] ||
           [changed hasPrefix:@"lg_"]) &&
          [self.activeSectionID isEqualToString:@"experimental"]) ||
-        ([changed isEqualToString:@"region_code"] && [self.activeSectionID isEqualToString:@"privacy"]) ||
+        (([changed isEqualToString:@"region_code"] ||
+          [changed isEqualToString:@"streak_payload"] ||
+          [changed isEqualToString:@"auto_streak"]) && [self.activeSectionID isEqualToString:@"privacy"]) ||
         ([changed isEqualToString:@"playback_rate"] && [self.activeSectionID isEqualToString:@"player"])) {
         [self rebuildContent];
     }
@@ -863,6 +866,34 @@ static NSUInteger KyoTokToastGeneration = 0;
         }
         os_log(OS_LOG_DEFAULT, "KyoTok region = %{public}@", code.length ? code : @"default");
     }];
+}
+
+- (void)openStreakStickerPicker:(UIView *)sender {
+    __weak typeof(self) weakSelf = self;
+    [KyoTokStreakStickerPicker presentInView:self
+                                  fromSource:sender
+                                    onChange:^{
+        KyoTokGlassPanel *strongSelf = weakSelf;
+        if (strongSelf && [strongSelf.activeSectionID isEqualToString:@"privacy"]) {
+            [strongSelf rebuildContent];
+        }
+    }];
+}
+
+- (void)handleRenewStreaksNowTap {
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [haptic impactOccurred];
+    KyoTokRenewStreaksNow(YES);
+}
+
+- (void)handleProfileEffectTileTap:(UIControl *)sender {
+    NSArray<KyoTokProfileEffectOption *> *effects = [KyoTokSettings allProfileEffects];
+    if (sender.tag < 0 || sender.tag >= (NSInteger)effects.count) return;
+    KyoTokProfileEffectOption *chosen = effects[(NSUInteger)sender.tag];
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic impactOccurred];
+    [KyoTokSettings setSelectedProfileEffectID:chosen.identifier];
+    os_log(OS_LOG_DEFAULT, "KyoTok profile effect = %{public}@", chosen.identifier);
 }
 
 - (void)handleMarkAllReadTap {

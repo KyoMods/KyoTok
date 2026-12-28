@@ -550,3 +550,354 @@
 
 @end
 
+
+#pragma mark - Streak sticker & emoji picker
+
+static NSCache<NSString *, UIImage *> *KyoTokStreakThumbCache(void) {
+    static NSCache<NSString *, UIImage *> *cache;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [NSCache new];
+        cache.countLimit = 96;
+    });
+    return cache;
+}
+
+@interface KyoTokStreakStickerPicker ()
+@property (nonatomic, strong) UIButton *fireChipButton;
+@property (nonatomic, strong) UIButton *customChipButton;
+@property (nonatomic, strong) UIStackView *gridStack;
+@property (nonatomic, strong) UILabel *statusLabel;
+@property (nonatomic, strong) NSArray<NSDictionary *> *stickers;
+@property (nonatomic, copy) void (^onChange)(void);
+@end
+
+@implementation KyoTokStreakStickerPicker
+
++ (instancetype)presentInView:(UIView *)host
+                   fromSource:(UIView *)sourceView
+                     onChange:(void (^)(void))onChange {
+    KyoTokStreakStickerPicker *picker = [KyoTokStreakStickerPicker new];
+    picker.onChange = onChange;
+    picker.stickers = @[];
+
+    UIView *body = [[UIView alloc] initWithFrame:CGRectZero];
+
+    UIStackView *chips = [[UIStackView alloc] initWithFrame:CGRectZero];
+    chips.axis = UILayoutConstraintAxisHorizontal;
+    chips.spacing = 8.0;
+    chips.distribution = UIStackViewDistributionFillEqually;
+    chips.translatesAutoresizingMaskIntoConstraints = NO;
+
+    KyoTokSpringButton *fireBtn = [KyoTokSpringButton buttonWithType:UIButtonTypeCustom];
+    fireBtn.layer.cornerCurve = kCACornerCurveContinuous;
+    fireBtn.layer.cornerRadius = 11.0;
+    [fireBtn setTitle:@"🔥 Огонь" forState:UIControlStateNormal];
+    fireBtn.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
+    [fireBtn.heightAnchor constraintEqualToConstant:36.0].active = YES;
+    [fireBtn addTarget:picker action:@selector(handleFireTap) forControlEvents:UIControlEventTouchUpInside];
+    picker.fireChipButton = fireBtn;
+
+    KyoTokSpringButton *customBtn = [KyoTokSpringButton buttonWithType:UIButtonTypeCustom];
+    customBtn.layer.cornerCurve = kCACornerCurveContinuous;
+    customBtn.layer.cornerRadius = 11.0;
+    [customBtn setTitle:@"Свой текст…" forState:UIControlStateNormal];
+    customBtn.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
+    [customBtn.heightAnchor constraintEqualToConstant:36.0].active = YES;
+    [customBtn addTarget:picker action:@selector(handleCustomTextTap) forControlEvents:UIControlEventTouchUpInside];
+    picker.customChipButton = customBtn;
+
+    [chips addArrangedSubview:fireBtn];
+    [chips addArrangedSubview:customBtn];
+    [body addSubview:chips];
+
+    UILabel *sectionLbl = [[UILabel alloc] initWithFrame:CGRectZero];
+    sectionLbl.text = @"Стикеры TikTok (избранные и недавние)";
+    sectionLbl.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold];
+    sectionLbl.textColor = KyoTokTextSecondary();
+    sectionLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    [body addSubview:sectionLbl];
+
+    KyoTokScrollView *scroll = [[KyoTokScrollView alloc] initWithFrame:CGRectZero];
+    scroll.showsVerticalScrollIndicator = YES;
+    scroll.alwaysBounceVertical = YES;
+    scroll.delaysContentTouches = YES;
+    scroll.canCancelContentTouches = YES;
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [body addSubview:scroll];
+
+    UIStackView *gridStack = [[UIStackView alloc] initWithFrame:CGRectZero];
+    gridStack.axis = UILayoutConstraintAxisVertical;
+    gridStack.spacing = 8.0;
+    gridStack.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll addSubview:gridStack];
+    picker.gridStack = gridStack;
+
+    UILabel *statusLbl = [[UILabel alloc] initWithFrame:CGRectZero];
+    statusLbl.text = @"Загрузка стикеров…";
+    statusLbl.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightRegular];
+    statusLbl.textColor = KyoTokTextMuted();
+    statusLbl.textAlignment = NSTextAlignmentCenter;
+    statusLbl.numberOfLines = 0;
+    statusLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    [body addSubview:statusLbl];
+    picker.statusLabel = statusLbl;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [chips.topAnchor constraintEqualToAnchor:body.topAnchor constant:12.0],
+        [chips.leadingAnchor constraintEqualToAnchor:body.leadingAnchor constant:KyoTokSpaceLG],
+        [chips.trailingAnchor constraintEqualToAnchor:body.trailingAnchor constant:-KyoTokSpaceLG],
+
+        [sectionLbl.topAnchor constraintEqualToAnchor:chips.bottomAnchor constant:14.0],
+        [sectionLbl.leadingAnchor constraintEqualToAnchor:body.leadingAnchor constant:KyoTokSpaceLG],
+        [sectionLbl.trailingAnchor constraintEqualToAnchor:body.trailingAnchor constant:-KyoTokSpaceLG],
+
+        [scroll.topAnchor constraintEqualToAnchor:sectionLbl.bottomAnchor constant:8.0],
+        [scroll.leadingAnchor constraintEqualToAnchor:body.leadingAnchor constant:KyoTokSpaceLG],
+        [scroll.trailingAnchor constraintEqualToAnchor:body.trailingAnchor constant:-KyoTokSpaceLG],
+        [scroll.bottomAnchor constraintEqualToAnchor:body.bottomAnchor constant:-10.0],
+
+        [gridStack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
+        [gridStack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
+        [gridStack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
+        [gridStack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
+        [gridStack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor],
+
+        [statusLbl.centerXAnchor constraintEqualToAnchor:scroll.centerXAnchor],
+        [statusLbl.centerYAnchor constraintEqualToAnchor:scroll.centerYAnchor],
+        [statusLbl.leadingAnchor constraintGreaterThanOrEqualToAnchor:scroll.leadingAnchor constant:12.0],
+        [statusLbl.trailingAnchor constraintLessThanOrEqualToAnchor:scroll.trailingAnchor constant:-12.0],
+    ]];
+
+    CGFloat bodyHeight = MIN(320.0, MAX(250.0, host.bounds.size.height * 0.44));
+    [picker setupShellInView:host
+                  fromSource:sourceView
+                       title:@"Стик для огоньков"
+                trailingText:nil
+                 trailingOut:nil
+                   footerBtn:@"Готово"
+                  footerTint:KyoTokAccentColor()
+                  bodyHeight:bodyHeight
+                     content:body];
+    [picker refreshChipAppearance];
+    [picker presentAnimated];
+
+    __weak KyoTokStreakStickerPicker *weakPicker = picker;
+    KyoTokLoadUserStickers(^(NSArray<NSDictionary *> *items) {
+        KyoTokStreakStickerPicker *strongPicker = weakPicker;
+        if (!strongPicker) return;
+        strongPicker.stickers = items ?: @[];
+        [strongPicker rebuildStickerGrid];
+    });
+    return picker;
+}
+
+- (void)refreshChipAppearance {
+    UIColor *accent = KyoTokAccentColor();
+    BOOL isEmojiMode = [[KyoTokSettings streakMode] isEqualToString:@"emoji"];
+    NSString *emoji = [KyoTokSettings streakEmoji];
+    BOOL isDefaultFire = isEmojiMode && [emoji isEqualToString:@"🔥"];
+    BOOL isCustomText = isEmojiMode && !isDefaultFire;
+
+    self.fireChipButton.backgroundColor = isDefaultFire ? accent : [UIColor colorWithWhite:1.0 alpha:0.08];
+    [self.fireChipButton setTitleColor:(isDefaultFire ? KyoTokInkOnAccent(accent) : KyoTokTextPrimary())
+                              forState:UIControlStateNormal];
+
+    self.customChipButton.backgroundColor = isCustomText ? accent : [UIColor colorWithWhite:1.0 alpha:0.08];
+    [self.customChipButton setTitleColor:(isCustomText ? KyoTokInkOnAccent(accent) : KyoTokTextPrimary())
+                                forState:UIControlStateNormal];
+    NSString *customLabel = isCustomText ? [NSString stringWithFormat:@"%@", emoji] : @"Свой текст…";
+    [self.customChipButton setTitle:customLabel forState:UIControlStateNormal];
+}
+
+- (void)rebuildStickerGrid {
+    for (UIView *sub in self.gridStack.arrangedSubviews.copy) {
+        [self.gridStack removeArrangedSubview:sub];
+        [sub removeFromSuperview];
+    }
+
+    if (self.stickers.count == 0) {
+        self.statusLabel.hidden = NO;
+        self.statusLabel.text = @"Открой стикеры в любом чате TikTok один раз, чтобы они появились здесь.\nПока будет отправляться выбранный эмодзи/текст.";
+        return;
+    }
+    self.statusLabel.hidden = YES;
+
+    BOOL isStickerMode = [[KyoTokSettings streakMode] isEqualToString:@"sticker"];
+    NSString *activeID = isStickerMode ? [KyoTokSettings streakStickerID] : @"";
+    UIColor *accent = KyoTokAccentColor();
+    const NSUInteger cols = 4;
+
+    for (NSUInteger rowStart = 0; rowStart < self.stickers.count; rowStart += cols) {
+        UIStackView *row = [[UIStackView alloc] initWithFrame:CGRectZero];
+        row.axis = UILayoutConstraintAxisHorizontal;
+        row.spacing = 8.0;
+        row.distribution = UIStackViewDistributionFillEqually;
+
+        for (NSUInteger c = 0; c < cols; c++) {
+            NSUInteger idx = rowStart + c;
+            if (idx >= self.stickers.count) {
+                [row addArrangedSubview:[[UIView alloc] initWithFrame:CGRectZero]];
+                continue;
+            }
+            NSDictionary *info = self.stickers[idx];
+            NSString *sid = info[@"id"] ?: @"";
+            NSString *name = info[@"name"] ?: @"Стикер";
+            NSString *urlStr = info[@"url"] ?: @"";
+            BOOL selected = isStickerMode && sid.length > 0 && [sid isEqualToString:activeID];
+
+            KyoTokSpringControl *tile = [[KyoTokSpringControl alloc] initWithFrame:CGRectZero];
+            tile.tag = (NSInteger)idx;
+            tile.layer.cornerCurve = kCACornerCurveContinuous;
+            tile.layer.cornerRadius = 12.0;
+            tile.backgroundColor = selected ? [accent colorWithAlphaComponent:0.22]
+                                            : [UIColor colorWithWhite:1.0 alpha:0.06];
+            tile.layer.borderWidth = selected ? 1.5 : 0.0;
+            tile.layer.borderColor = selected ? accent.CGColor : nil;
+            tile.isAccessibilityElement = YES;
+            tile.accessibilityLabel = name;
+            tile.accessibilityValue = selected ? @"Выбран" : nil;
+            tile.accessibilityTraits = UIAccessibilityTraitButton;
+            [tile.heightAnchor constraintEqualToConstant:68.0].active = YES;
+            [tile addTarget:self action:@selector(handleStickerTileTap:) forControlEvents:UIControlEventTouchUpInside];
+
+            UIImageView *imgView = [[UIImageView alloc] initWithFrame:CGRectZero];
+            imgView.contentMode = UIViewContentModeScaleAspectFit;
+            imgView.userInteractionEnabled = NO;
+            imgView.translatesAutoresizingMaskIntoConstraints = NO;
+            [tile addSubview:imgView];
+
+            [NSLayoutConstraint activateConstraints:@[
+                [imgView.topAnchor constraintEqualToAnchor:tile.topAnchor constant:7.0],
+                [imgView.bottomAnchor constraintEqualToAnchor:tile.bottomAnchor constant:-7.0],
+                [imgView.leadingAnchor constraintEqualToAnchor:tile.leadingAnchor constant:7.0],
+                [imgView.trailingAnchor constraintEqualToAnchor:tile.trailingAnchor constant:-7.0],
+            ]];
+
+            if (urlStr.length > 0) {
+                UIImage *cached = [KyoTokStreakThumbCache() objectForKey:urlStr];
+                if (cached) {
+                    imgView.image = cached;
+                } else {
+                    NSURL *url = [NSURL URLWithString:urlStr];
+                    if (url) {
+                        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+                        NSString *ver = NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"48.3.0";
+                        [req setValue:[NSString stringWithFormat:@"com.zhiliaoapp.musically/%@ (iPhone; iOS %@; Scale/3.00)",
+                                       ver, UIDevice.currentDevice.systemVersion]
+                   forHTTPHeaderField:@"User-Agent"];
+                        __weak UIImageView *weakIV = imgView;
+                        NSURLSessionDataTask *task =
+                            [NSURLSession.sharedSession dataTaskWithRequest:req
+                                                          completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+                                if (!data || err) return;
+                                UIImage *decoded = [UIImage imageWithData:data];
+                                if (!decoded) return;
+                                [KyoTokStreakThumbCache() setObject:decoded forKey:urlStr];
+                                dispatch_async(dispatch_get_main_queue(), ^{
+                                    UIImageView *iv = weakIV;
+                                    if (iv) iv.image = decoded;
+                                });
+                            }];
+                        [task resume];
+                    }
+                }
+            } else {
+                UIImageSymbolConfiguration *symCfg =
+                    [UIImageSymbolConfiguration configurationWithPointSize:20.0 weight:UIImageSymbolWeightRegular];
+                imgView.image = [UIImage systemImageNamed:@"face.smiling" withConfiguration:symCfg];
+                imgView.tintColor = KyoTokTextSecondary();
+            }
+
+            if (selected) {
+                UIView *badge = [[UIView alloc] initWithFrame:CGRectZero];
+                badge.userInteractionEnabled = NO;
+                badge.backgroundColor = accent;
+                badge.layer.cornerRadius = 8.0;
+                badge.translatesAutoresizingMaskIntoConstraints = NO;
+                UIImageSymbolConfiguration *chkCfg =
+                    [UIImageSymbolConfiguration configurationWithPointSize:8.5 weight:UIImageSymbolWeightBold];
+                UIImageView *chk = [[UIImageView alloc]
+                    initWithImage:[UIImage systemImageNamed:@"checkmark" withConfiguration:chkCfg]];
+                chk.tintColor = KyoTokInkOnAccent(accent);
+                chk.translatesAutoresizingMaskIntoConstraints = NO;
+                [badge addSubview:chk];
+                [tile addSubview:badge];
+                [NSLayoutConstraint activateConstraints:@[
+                    [badge.widthAnchor constraintEqualToConstant:16.0],
+                    [badge.heightAnchor constraintEqualToConstant:16.0],
+                    [badge.topAnchor constraintEqualToAnchor:tile.topAnchor constant:4.0],
+                    [badge.trailingAnchor constraintEqualToAnchor:tile.trailingAnchor constant:-4.0],
+                    [chk.centerXAnchor constraintEqualToAnchor:badge.centerXAnchor],
+                    [chk.centerYAnchor constraintEqualToAnchor:badge.centerYAnchor],
+                ]];
+            }
+
+            [row addArrangedSubview:tile];
+        }
+        [self.gridStack addArrangedSubview:row];
+    }
+}
+
+- (void)handleFireTap {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    [KyoTokSettings setStreakEmoji:@"🔥"];
+    [KyoTokSettings setStreakMode:@"emoji"];
+    [self refreshChipAppearance];
+    [self rebuildStickerGrid];
+    if (self.onChange) self.onChange();
+}
+
+- (void)handleCustomTextTap {
+    UIViewController *presenter = self.window.rootViewController;
+    while (presenter.presentedViewController && !presenter.presentedViewController.isBeingDismissed) {
+        presenter = presenter.presentedViewController;
+    }
+    if (!presenter) return;
+
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:@"Текст или эмодзи для огоньков"
+                                            message:@"Отправляется раз в день каждому чату с активным огоньком."
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.placeholder = @"🔥";
+        tf.text = [KyoTokSettings streakEmoji];
+        tf.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Отмена" style:UIAlertActionStyleCancel handler:nil]];
+    __weak KyoTokStreakStickerPicker *weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Сохранить"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+        NSString *val = alert.textFields.firstObject.text ?: @"🔥";
+        [KyoTokSettings setStreakEmoji:val];
+        [KyoTokSettings setStreakMode:@"emoji"];
+        KyoTokStreakStickerPicker *s = weakSelf;
+        if (s) {
+            [s refreshChipAppearance];
+            [s rebuildStickerGrid];
+            if (s.onChange) s.onChange();
+        }
+    }]];
+    [presenter presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)handleStickerTileTap:(UIControl *)sender {
+    if (sender.tag < 0 || sender.tag >= (NSInteger)self.stickers.count) return;
+    NSDictionary *info = self.stickers[(NSUInteger)sender.tag];
+    NSString *sid = info[@"id"] ?: @"";
+    if (!sid.length) return;
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    [KyoTokSettings setStreakStickerName:(info[@"name"] ?: @"Стикер")];
+    [KyoTokSettings setStreakStickerURL:(info[@"url"] ?: @"")];
+    [KyoTokSettings setStreakStickerID:sid];
+    [KyoTokSettings setStreakMode:@"sticker"];
+    [self refreshChipAppearance];
+    [self rebuildStickerGrid];
+    if (self.onChange) self.onChange();
+}
+
+@end
+

@@ -221,6 +221,8 @@
         [self addSpacer:KyoTokSpaceMD];
         [self addPetPickerCard];
         [self addSpacer:KyoTokSpaceMD];
+        [self addProfileEffectPickerCard];
+        [self addSpacer:KyoTokSpaceMD];
         [self addAccentPickerCard];
     } else if ([sectionID isEqualToString:@"system"]) {
         [self addSpacer:KyoTokSpaceLG];
@@ -925,6 +927,28 @@
                                                      showSeparator:YES];
     [regionRow addTarget:self action:@selector(openRegionPicker:) forControlEvents:UIControlEventTouchUpInside];
 
+    KyoTokNavRow *streakRow = [[KyoTokNavRow alloc] initWithSymbol:@"flame"
+                                                             title:@"Стик для огоньков"
+                                                          subtitle:@"Эмодзи или стикер из TikTok"
+                                                             value:[KyoTokSettings streakSummary]
+                                                       valueActive:[KyoTokSettings boolForKey:@"auto_streak"]
+                                                    trailingSymbol:@"chevron.right"
+                                                     showSeparator:YES];
+    [streakRow addTarget:self action:@selector(openStreakStickerPicker:) forControlEvents:UIControlEventTouchUpInside];
+
+    NSUInteger sentToday = [KyoTokSettings streakSentTodayCount];
+    NSString *sentSub = sentToday > 0
+        ? [NSString stringWithFormat:@"Отправлено сегодня: %lu", (unsigned long)sentToday]
+        : @"Проверить и отправить сейчас";
+    KyoTokNavRow *renewRow = [[KyoTokNavRow alloc] initWithSymbol:@"paperplane"
+                                                            title:@"Продлить огоньки сейчас"
+                                                         subtitle:sentSub
+                                                            value:nil
+                                                      valueActive:NO
+                                                   trailingSymbol:@"arrow.clockwise"
+                                                    showSeparator:YES];
+    [renewRow addTarget:self action:@selector(handleRenewStreaksNowTap) forControlEvents:UIControlEventTouchUpInside];
+
     KyoTokNavRow *readRow = [[KyoTokNavRow alloc] initWithSymbol:@"envelope.open"
                                                            title:@"Прочитать все чаты"
                                                         subtitle:@"Снять непрочитанные счётчики"
@@ -934,7 +958,7 @@
                                                    showSeparator:NO];
     [readRow addTarget:self action:@selector(handleMarkAllReadTap) forControlEvents:UIControlEventTouchUpInside];
 
-    UIView *card = [self buildGroupCardWithViews:@[ regionRow, readRow ]];
+    UIView *card = [self buildGroupCardWithViews:@[ regionRow, streakRow, renewRow, readRow ]];
     [self.contentStack addArrangedSubview:card];
 }
 
@@ -1289,6 +1313,103 @@
         [row addArrangedSubview:tile];
     }
     [outer addArrangedSubview:row];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [outer.topAnchor constraintEqualToAnchor:card.topAnchor constant:12.0],
+        [outer.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:8.0],
+        [outer.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-8.0],
+        [outer.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-10.0],
+    ]];
+    [self.contentStack addArrangedSubview:card];
+}
+
+- (void)addProfileEffectPickerCard {
+    KyoTokProfileEffectOption *active = [KyoTokSettings activeProfileEffectOption];
+    NSArray<KyoTokProfileEffectOption *> *effects = [KyoTokSettings allProfileEffects];
+    UIColor *accent = KyoTokAccentColor();
+
+    KyoTokCardView *card = [[KyoTokCardView alloc] initWithFrame:CGRectZero];
+    UIStackView *outer = [[UIStackView alloc] initWithFrame:CGRectZero];
+    outer.axis = UILayoutConstraintAxisVertical;
+    outer.spacing = 10.0;
+    outer.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:outer];
+
+    [self addPickerCardHeaderWithTitle:@"Эффект профиля"
+                            activeName:active.name
+                           activeColor:accent
+                              toParent:outer];
+
+    UIStackView *grid = [[UIStackView alloc] initWithFrame:CGRectZero];
+    grid.axis = UILayoutConstraintAxisVertical;
+    grid.spacing = 6.0;
+
+    UIImageSymbolConfiguration *symCfg =
+        [UIImageSymbolConfiguration configurationWithPointSize:16.5 weight:UIImageSymbolWeightMedium];
+    const NSUInteger perRow = 4;
+    for (NSUInteger rowStart = 0; rowStart < effects.count; rowStart += perRow) {
+        UIStackView *row = [[UIStackView alloc] initWithFrame:CGRectZero];
+        row.axis = UILayoutConstraintAxisHorizontal;
+        row.spacing = 6.0;
+        row.distribution = UIStackViewDistributionFillEqually;
+
+        for (NSUInteger col = 0; col < perRow; col++) {
+            NSUInteger idx = rowStart + col;
+            if (idx >= effects.count) {
+                [row addArrangedSubview:[[UIView alloc] initWithFrame:CGRectZero]];
+                continue;
+            }
+            KyoTokProfileEffectOption *opt = effects[idx];
+            BOOL selected = [opt.identifier isEqualToString:active.identifier];
+
+            KyoTokSpringControl *tile = [[KyoTokSpringControl alloc] initWithFrame:CGRectZero];
+            tile.tag = (NSInteger)idx;
+            tile.layer.cornerCurve = kCACornerCurveContinuous;
+            tile.layer.cornerRadius = 12.0;
+            tile.backgroundColor = selected ? [accent colorWithAlphaComponent:0.20]
+                                            : [UIColor colorWithWhite:1.0 alpha:0.05];
+            tile.layer.borderWidth = selected ? 1.0 : 0.0;
+            tile.layer.borderColor = selected ? [accent colorWithAlphaComponent:0.75].CGColor : nil;
+            tile.isAccessibilityElement = YES;
+            tile.accessibilityLabel = [NSString stringWithFormat:@"Эффект %@", opt.name];
+            tile.accessibilityValue = selected ? @"Выбрано" : nil;
+            tile.accessibilityTraits = UIAccessibilityTraitButton;
+            [tile.heightAnchor constraintEqualToConstant:60.0].active = YES;
+            [tile addTarget:self action:@selector(handleProfileEffectTileTap:) forControlEvents:UIControlEventTouchUpInside];
+
+            UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:opt.symbol withConfiguration:symCfg]];
+            icon.contentMode = UIViewContentModeScaleAspectFit;
+            icon.tintColor = selected ? accent : KyoTokTextSecondary();
+            icon.userInteractionEnabled = NO;
+            icon.translatesAutoresizingMaskIntoConstraints = NO;
+            [tile addSubview:icon];
+
+            UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
+            label.text = opt.name;
+            label.font = [UIFont systemFontOfSize:10.0 weight:(selected ? UIFontWeightSemibold : UIFontWeightMedium)];
+            label.textColor = selected ? KyoTokTextPrimary() : KyoTokTextSecondary();
+            label.textAlignment = NSTextAlignmentCenter;
+            label.adjustsFontSizeToFitWidth = YES;
+            label.minimumScaleFactor = 0.72;
+            label.userInteractionEnabled = NO;
+            label.translatesAutoresizingMaskIntoConstraints = NO;
+            [tile addSubview:label];
+
+            [NSLayoutConstraint activateConstraints:@[
+                [icon.centerXAnchor constraintEqualToAnchor:tile.centerXAnchor],
+                [icon.topAnchor constraintEqualToAnchor:tile.topAnchor constant:10.0],
+                [icon.widthAnchor constraintEqualToConstant:22.0],
+                [icon.heightAnchor constraintEqualToConstant:22.0],
+
+                [label.leadingAnchor constraintEqualToAnchor:tile.leadingAnchor constant:2.0],
+                [label.trailingAnchor constraintEqualToAnchor:tile.trailingAnchor constant:-2.0],
+                [label.bottomAnchor constraintEqualToAnchor:tile.bottomAnchor constant:-7.0],
+            ]];
+            [row addArrangedSubview:tile];
+        }
+        [grid addArrangedSubview:row];
+    }
+    [outer addArrangedSubview:grid];
 
     [NSLayoutConstraint activateConstraints:@[
         [outer.topAnchor constraintEqualToAnchor:card.topAnchor constant:12.0],

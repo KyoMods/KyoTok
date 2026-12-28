@@ -1,5 +1,6 @@
 %config(generator=internal);
 #import "KyoTokLiquidSuitePrivate.h"
+#import "KyoTokProfileEffects.h"
 
 #pragma mark - Always-on Profile Banner & Video Banner Auto-Play
 
@@ -609,6 +610,59 @@ static void KyoTokUpdateBannerInlinePlayer(id comp) {
 %end
 
 
+%group ProfileEffectHooks
+
+%hook TTKProfileHomeViewController
+
+- (void)viewDidLoad {
+    %orig;
+    KyoTokAttachProfileEffectToVC((UIViewController *)self);
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    %orig(animated);
+    KyoTokSetProfileEffectActiveForVC((UIViewController *)self, YES);
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    %orig(animated);
+    KyoTokSetProfileEffectActiveForVC((UIViewController *)self, NO);
+}
+
+- (void)viewDidLayoutSubviews {
+    %orig;
+    KyoTokLayoutProfileEffectInVC((UIViewController *)self);
+}
+
+%end
+
+%hook TTKProfileOtherViewController
+
+- (void)viewDidLoad {
+    %orig;
+    KyoTokAttachProfileEffectToVC((UIViewController *)self);
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    %orig(animated);
+    KyoTokSetProfileEffectActiveForVC((UIViewController *)self, YES);
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    %orig(animated);
+    KyoTokSetProfileEffectActiveForVC((UIViewController *)self, NO);
+}
+
+- (void)viewDidLayoutSubviews {
+    %orig;
+    KyoTokLayoutProfileEffectInVC((UIViewController *)self);
+}
+
+%end
+
+%end
+
+
 void KyoTokInitProfileBannerHooks(void) {
     // Configure always-on profile banners & default-on left-aligned profile layout.
     KyoTokConfigureGeneratedProfileABKeys();
@@ -621,5 +675,10 @@ void KyoTokInitProfileBannerHooks(void) {
         %init(AlwaysOnBannerHooks,
               TTKProfileBackGroundComponent = bgCompCls,
               TTKProfileBackgroundView = bgViewCls);
+    }
+
+    if (objc_getClass("TTKProfileHomeViewController") &&
+        objc_getClass("TTKProfileOtherViewController")) {
+        %init(ProfileEffectHooks);
     }
 }

@@ -14,6 +14,7 @@ KyoTok_FILES := \
 	src/UI/KyoTokSnowBanner.m \
 	src/UI/KyoTokPickers.m \
 	src/UI/KyoTokTabGlassPreview.m \
+	src/UI/KyoTokProfileEffects.m \
 	src/UI/KyoTokGlassPanel.m \
 	src/UI/KyoTokGlassPanelSections.m \
 	src/LiquidSuite/KyoTokLiquidSurface.m \
@@ -28,6 +29,7 @@ KyoTok_FILES := \
 	src/Hooks/KyoTokCameraHooks.x \
 	src/Hooks/KyoTokVisualHooks.x \
 	src/Hooks/KyoTokSocialHooks.x \
+	src/Hooks/KyoTokCommentHooks.x \
 	src/Hooks/KyoTokSystemHooks.x \
 	src/Hooks/KyoTokHooks.x
 KyoTok_CFLAGS := -fobjc-arc -Isrc -Isrc/Core -Isrc/Pet -Isrc/UI -Isrc/Hooks -Isrc/LiquidSuite

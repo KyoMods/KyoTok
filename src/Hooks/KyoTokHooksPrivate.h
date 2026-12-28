@@ -34,6 +34,9 @@
 - (BOOL)isHDR;
 - (BOOL)isHDR:(BOOL)arg;
 - (BOOL)userDigged;
+- (void)setUserDigged:(BOOL)digged;
+- (NSString *)itemID;
+- (NSString *)originItemId;
 - (AWEAwemeStatisticsModel *)statistics;
 @end
 
@@ -459,8 +462,232 @@
 @end
 
 @interface TIMOConversation : NSObject
++ (instancetype)instanceWithSDKInstance:(id)sdk conversationIdentifier:(NSString *)cid;
+- (NSString *)identifier;
+- (void)setIdentifier:(NSString *)identifier;
+- (NSString *)name;
+- (BOOL)isCurrentUserAParticipant;
+- (BOOL)isGroupChat;
 - (NSUInteger)unreadCount;
 - (void)markAllMessagesAsReadWithMode:(NSUInteger)mode completion:(void (^)(NSError *))completion;
+- (void)applyAttributesFromModel:(id)model
+                        coreInfo:(id)coreInfo
+                        settings:(id)settings
+          skipLastMessageRefresh:(BOOL)skipLast
+          skipUnreadIndexRefresh:(BOOL)skipUnread
+       useCachedConversationInfo:(BOOL)useCached;
+@end
+
+@interface AWEIMChatModel : NSObject
+- (NSString *)ci_sessionId;
+- (NSString *)sessionId;
+- (NSString *)name;
+- (id)conversation;
+- (id)previewConversation;
+@end
+
+@interface AWEIMInboxDataManager : NSObject
++ (instancetype)sharedInstance;
+- (NSArray *)getAllChatModels;
+- (NSArray *)getShareableChatModels;
+- (NSArray *)getRecentChatModelsWithLimitCount:(NSInteger)limit;
+@end
+
+@interface KyoTokStickerStorage : NSObject
++ (id)sharedStorage;
++ (id)im_getRecentSentStickers;
++ (id)im_getFavStickerList;
++ (id)im_getFavoriteList;
++ (id)im_getFavoriteGiphyStickers;
++ (id)im_getSuggestedStickersList;
+@end
+
+@interface KyoTokRecentSentStickerProvider : NSObject
+- (id)getRecentStickerList;
+- (void)getRecentStickerListWithRefreshIfNeeded:(void (^)(id list))completion;
+@end
+
+@interface AWEIMStickerModel : NSObject
+- (NSNumber *)identifier;
+- (NSString *)displayName;
+- (id)staticURLModel;
+- (id)animateURLModel;
+@end
+
+@interface AWEStreakBusinessModel : NSObject
+- (BOOL)isEmptyModel;
+- (BOOL)isFake;
+@end
+
+@interface AWEStreakService : NSObject
++ (AWEStreakBusinessModel *)getStreakModelWithConversationID:(NSString *)cid scene:(NSInteger)scene;
++ (AWEStreakBusinessModel *)getServerStreakModelWithConversationID:(NSString *)cid scene:(NSInteger)scene;
+@end
+
+@interface KyoTokStreakCalcInfo : NSObject
+- (instancetype)initWithStreakValue:(id)streakValue;
+- (long long)activeStart;
+- (long long)activeBefore;
+- (long long)remindAt;
+- (long long)endAt;
+@end
+
+@interface KyoTokStreakCalcTool : NSObject
++ (NSInteger)getStreakStatusWithInfo:(id)info anchorTime:(long long)anchorTime;
+@end
+
+@interface KyoTokStreakStatusUtils : NSObject
++ (BOOL)isOngoing:(NSInteger)status;
++ (BOOL)isEnded:(NSInteger)status;
+@end
+
+@interface KyoTokInboxCellStreakInfoService : NSObject
+- (void)updateWithModel:(id)model;
+@end
+
+@interface AWEURLModel : NSObject
+- (NSArray<NSString *> *)originURLList;
+- (NSArray<NSString *> *)URLList;
+@end
+
+@interface KyoTokIMStickerBase : NSObject
+- (long long)stickerID;
+- (NSString *)title;
+- (AWEURLModel *)thumbnail;
+- (AWEURLModel *)image;
+@end
+
+@interface KyoTokIMStickerItem : NSObject
+- (instancetype)initWithDictionary:(NSDictionary *)dict error:(NSError **)error;
+- (id)stickerID;
+- (NSString *)name;
+- (AWEURLModel *)urlModel;
+- (KyoTokIMStickerBase *)base;
+@end
+
+@interface KyoTokIMStickerFavoriteDataManager : NSObject
+- (id)dataSource;
+- (void)setDataSource:(id)dataSource;
+- (void)preloadFavoriteList;
+@end
+
+@interface KyoTokAWEIMRecentSentStickerDataManager : NSObject
++ (instancetype)sharedInstance;
+@end
+
+@interface AWEIMTextMessageContent : NSObject
+- (instancetype)initWithText:(NSString *)text;
+@end
+
+@interface AWEIMSendMessageModel : NSObject
+@end
+
+@interface AWEIMSendTextMessageModel : AWEIMSendMessageModel
+- (instancetype)initWithContent:(AWEIMTextMessageContent *)content;
+@end
+
+@interface KyoTokAWEIMStickerMessageModelCreater : NSObject
++ (id)createStickerMessageWith:(id)sticker
+                 messageSource:(NSInteger)source
+                     fromScene:(NSUInteger)scene
+              usernameForNudge:(NSString *)username;
+@end
+
+@interface AWEIMSendMessageController : NSObject
++ (instancetype)sharedInstance;
+- (id)sendMessage:(id)sendModel conversation:(id)conversation;
+@end
+
+@interface AWEIMLightInteractionConfigModel : NSObject
+- (NSString *)interactionName;
+- (void)setInteractionName:(NSString *)interactionName;
+@end
+
+@interface AWEIMChatListCellLightInteractionService : NSObject
++ (AWEIMLightInteractionConfigModel *)getLightInteractionConfigWithChatModel:(id)chatModel;
+@end
+
+@interface AWEIMLightInteractionSendContext : NSObject
+- (void)setInteractionName:(NSString *)interactionName;
+- (void)setConversationId:(NSString *)conversationId;
+- (void)setIsGroupChat:(BOOL)isGroupChat;
+- (void)setNeedPermisson:(BOOL)needPermission;
+- (void)setNeedVibration:(BOOL)needVibration;
+- (void)setEntranceShowToast:(BOOL)showToast;
+- (void)setEnterFrom:(NSString *)enterFrom;
+@end
+
+@interface AWEIMLightInteractionEntranceViewModel : NSObject
+- (instancetype)initWithEntranceConfig:(AWEIMLightInteractionConfigModel *)config;
+- (id)resourceModel;
+- (void)sendLightInteractionMessageWithContext:(AWEIMLightInteractionSendContext *)context
+                                withCompletion:(id)completion;
+@end
+
+@interface KyoTokIMMessageListVC : UIViewController
+- (id)conversation;
+- (id)messageConversation;
+@end
+
+@interface AWECreateAwemeResponse : NSObject
+- (AWEAwemeModel *)aweme;
+@end
+
+@interface AWEPublishFinishedStage : NSObject
+- (AWECreateAwemeResponse *)createAwemeResponse;
+- (void)executeTask;
+@end
+
+@interface AWEPublishFinalStage : NSObject
+- (AWECreateAwemeResponse *)createAwemeResponse;
+- (void)executeTask;
+@end
+
+@interface AWEPublishBaseTask : NSObject
+- (AWEAwemeModel *)aweme;
+@end
+
+@interface AWEPublishService : NSObject
+- (void)task:(id)task didEndWithResult:(NSInteger)result error:(NSError *)error;
+- (void)task:(id)task didWholeEndWithResult:(NSInteger)result error:(NSError *)error;
+@end
+
+@interface TTKUpvoteDataController : NSObject
++ (instancetype)findCacheDataControllerWithAwemeId:(NSString *)awemeID;
++ (instancetype)dataControllerWithAwemeId:(NSString *)awemeID;
+- (BOOL)haveMyUpvote;
+- (BOOL)haveMyVideoRepost;
+- (id)createMyUpvote;
+- (void)publishUpvoteWithModel:(id)model;
+@end
+
+@interface AWEUserPostsDataManager : NSObject
+- (BOOL)isCurrentUser;
+- (NSArray *)dataSource;
+- (NSArray *)normalDataSource;
+- (NSArray *)originDataSource;
+- (void)setDataSource:(id)dataSource;
+- (void)dataSourceAddNewPosts:(id)posts;
+- (void)addNewPosts:(id)posts toDataSource:(id)dataSource;
+@end
+
+@interface TTKProfileHomeViewController : UIViewController
+- (void)publishSession:(id)session didFinishCreateAweme:(id)aweme;
+@end
+
+@interface AWEAwemeManager : NSObject
++ (void)interactAwemeItem:(AWEAwemeModel *)aweme
+         originItemWithID:(NSString *)originItemID
+                   action:(NSInteger)action
+              adExtraData:(NSDictionary *)adExtraData
+              referString:(NSString *)referString
+               completion:(void (^)(id response, NSError *error))completion;
+@end
+
+@interface TTKRepostPublisher : NSObject
++ (instancetype)shared;
+- (id)publishModelWithAwemeModel:(AWEAwemeModel *)aweme;
+- (void)publishWithModel:(id)publishModel;
 @end
 
 @interface TIMOConversationsDataSource : NSObject
@@ -864,6 +1091,7 @@ FOUNDATION_EXTERN void KyoTokApplyRoundedCoverToCell(UICollectionViewCell *cell,
 FOUNDATION_EXTERN void KyoTokApplyLiveAvatarShapes(void);
 
 FOUNDATION_EXTERN void KyoTokUpdateChatTimestampForCell(AWEIMUserMessageCellView *cell);
+FOUNDATION_EXTERN void KyoTokScheduleAutoStreakCheck(void);
 
 #pragma mark - Domain hook initializers
 
@@ -871,6 +1099,7 @@ FOUNDATION_EXTERN void KyoTokInitFeedHooks(void);
 FOUNDATION_EXTERN void KyoTokInitTabBarHooks(void);
 FOUNDATION_EXTERN void KyoTokInitPlayerHooks(void);
 FOUNDATION_EXTERN void KyoTokInitSocialHooks(void);
+FOUNDATION_EXTERN void KyoTokInitCommentHooks(void);
 FOUNDATION_EXTERN void KyoTokInitCameraHooks(void);
 FOUNDATION_EXTERN void KyoTokInitVisualHooks(void);
 FOUNDATION_EXTERN void KyoTokInitSystemHooks(void);

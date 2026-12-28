@@ -171,6 +171,12 @@ FOUNDATION_EXTERN CGAffineTransform KyoTokAnchoredStartTransform(UIView *sourceV
                      onSelect:(void (^)(NSString *code))onSelect;
 @end
 
+@interface KyoTokStreakStickerPicker : KyoTokModalPicker
++ (instancetype)presentInView:(UIView *)host
+                   fromSource:(UIView *)sourceView
+                     onChange:(void (^)(void))onChange;
+@end
+
 @interface KyoTokGlassCircleButton : UIControl
 @property (nonatomic, strong) UIImageView *iconView;
 - (instancetype)initWithSymbol:(NSString *)symbol pointSize:(CGFloat)pointSize label:(NSString *)label;
@@ -215,10 +221,13 @@ FOUNDATION_EXTERN CGAffineTransform KyoTokAnchoredStartTransform(UIView *sourceV
 - (void)handleSectionRowTap:(KyoTokNavRow *)sender;
 - (void)handleSpeedChipTap:(UIButton *)sender;
 - (void)openRegionPicker:(UIView *)sender;
+- (void)openStreakStickerPicker:(UIView *)sender;
+- (void)handleRenewStreaksNowTap;
 - (void)handleMarkAllReadTap;
 - (void)handleAvatarShapeTap:(UIControl *)sender;
 - (void)handleAppIconTileTap:(UIControl *)sender;
 - (void)handlePetTileTap:(UIControl *)sender;
+- (void)handleProfileEffectTileTap:(UIControl *)sender;
 - (void)handleAccentSwatchTap:(UIButton *)sender;
 - (void)handleResetTap;
 - (void)openQuickPicker;

@@ -15,6 +15,13 @@ static NSString * const KyoTokAccentIDDefaultsKey = @"KyoTok.accentID";
 static NSString * const KyoTokPetIDDefaultsKey = @"KyoTok.petID";
 static NSString * const KyoTokAvatarShapeIDDefaultsKey = @"KyoTok.avatarShapeID";
 static NSString * const KyoTokAppIconIDDefaultsKey = @"KyoTok.appIconID";
+static NSString * const KyoTokProfileEffectIDDefaultsKey = @"KyoTok.profileEffectID";
+static NSString * const KyoTokStreakModeDefaultsKey = @"KyoTok.autoStreak.mode";
+static NSString * const KyoTokStreakEmojiDefaultsKey = @"KyoTok.autoStreak.emoji";
+static NSString * const KyoTokStreakStickerIDDefaultsKey = @"KyoTok.autoStreak.stickerID";
+static NSString * const KyoTokStreakStickerNameDefaultsKey = @"KyoTok.autoStreak.stickerName";
+static NSString * const KyoTokStreakStickerURLDefaultsKey = @"KyoTok.autoStreak.stickerURL";
+static NSString * const KyoTokStreakSentDatesDefaultsKey = @"KyoTok.autoStreak.sentDates";
 static NSString * const KyoTokPetPosXDefaultsKey = @"KyoTok.petPosX";
 static NSString * const KyoTokPetPosYDefaultsKey = @"KyoTok.petPosY";
 static NSString * const KyoTokTabGlassStyleKey = @"KyoTok.tabGlass.style";
@@ -139,6 +146,20 @@ static NSString * const KyoTokLiquidSuiteExpandedKey = @"KyoTok.liquidSuite.expa
     opt->_name = [name copy];
     opt->_bundleIconName = [bundleIconName copy];
     opt->_previewFileName = [previewFileName copy];
+    return opt;
+}
+
+@end
+
+@implementation KyoTokProfileEffectOption
+
++ (instancetype)effectWithID:(NSString *)identifier
+                        name:(NSString *)name
+                      symbol:(NSString *)symbol {
+    KyoTokProfileEffectOption *opt = [KyoTokProfileEffectOption new];
+    opt->_identifier = [identifier copy];
+    opt->_name = [name copy];
+    opt->_symbol = [symbol copy];
     return opt;
 }
 
@@ -271,7 +292,7 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
         sections = @[
             [KyoTokSectionInfo sectionWithID:@"feed"
                                        title:@"Лента"
-                                    subtitle:@"Фильтры, чистый экран, числа и даты"
+                                    subtitle:@"Фильтры, комментарии, числа и даты"
                                       symbol:@"play.rectangle"],
             [KyoTokSectionInfo sectionWithID:@"reposts"
                                        title:@"Репосты"
@@ -287,11 +308,11 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                       symbol:@"play.circle"],
             [KyoTokSectionInfo sectionWithID:@"privacy"
                                        title:@"Приватность"
-                                    subtitle:@"Чтение, статус набора, Safari и регион"
+                                    subtitle:@"Призрак, время, огоньки и регион"
                                       symbol:@"eye.slash"],
             [KyoTokSectionInfo sectionWithID:@"appearance"
                                        title:@"Оформление"
-                                    subtitle:@"Баннер, питомец, аватарки и док"
+                                    subtitle:@"Баннер, эффекты, питомец, иконки и док"
                                       symbol:@"paintpalette"],
             [KyoTokSectionInfo sectionWithID:@"system"
                                        title:@"Система"
@@ -363,6 +384,18 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                  subtitle:@"Дата и время вместо «2д»"
                                    symbol:@"calendar"
                              defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"comment_search"
+                                sectionID:@"feed"
+                                    title:@"Поиск по комментариям"
+                                 subtitle:@"Кнопка поиска в шторке комментариев"
+                                   symbol:@"magnifyingglass"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"show_disliked_comments"
+                                sectionID:@"feed"
+                                    title:@"Не скрывать дизлайкнутые"
+                                 subtitle:@"Показывать свёрнутые комментарии"
+                                   symbol:@"hand.thumbsdown"
+                             defaultValue:NO],
 
             // Репосты
             [KyoTokSettingItem itemWithID:@"lg_reposts"
@@ -395,6 +428,18 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                  subtitle:@"Разрешить репостить собственные ролики"
                                    symbol:@"person.crop.circle.badge.checkmark"
                              defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"auto_repost_own"
+                                sectionID:@"reposts"
+                                    title:@"Авторепост своих видео"
+                                 subtitle:@"Автоматически репостить после публикации"
+                                   symbol:@"arrow.2.squarepath"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"auto_like_own"
+                                sectionID:@"reposts"
+                                    title:@"Автолайк своих видео"
+                                 subtitle:@"Автоматически лайкать после публикации"
+                                   symbol:@"heart.fill"
+                             defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"comment_repost"
                                 sectionID:@"reposts"
                                     title:@"Репост комментариев"
@@ -515,6 +560,12 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                  subtitle:@"Открывать внешние сайты в браузере"
                                    symbol:@"safari"
                              defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"auto_streak"
+                                sectionID:@"privacy"
+                                    title:@"Автопродление огоньков"
+                                 subtitle:@"Отправлять стик всем с огоньком при входе"
+                                   symbol:@"flame"
+                             defaultValue:NO],
 
             // Оформление
             [KyoTokSettingItem itemWithID:@"pet_enabled"
@@ -621,7 +672,7 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                              defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"lg_side_drawer"
                                 sectionID:@"liquid_suite"
-                                    title:@"Боковое меню (ChatGPT)"
+                                    title:@"Боковое меню"
                                  subtitle:@"Дымчатая стеклянная шторка профиля и пилюли"
                                    symbol:@"sidebar.right"
                              defaultValue:YES],
@@ -1058,6 +1109,218 @@ static NSString *KyoTokCachedAppIconID = nil;
     return [self appIconForID:[self selectedAppIconID]];
 }
 
++ (NSArray<KyoTokProfileEffectOption *> *)allProfileEffects {
+    static NSArray<KyoTokProfileEffectOption *> *effects;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        effects = @[
+            [KyoTokProfileEffectOption effectWithID:@"none"      name:@"Нет"       symbol:@"slash.circle"],
+            [KyoTokProfileEffectOption effectWithID:@"snow"      name:@"Снег"      symbol:@"snowflake"],
+            [KyoTokProfileEffectOption effectWithID:@"leaves"    name:@"Листья"    symbol:@"leaf"],
+            [KyoTokProfileEffectOption effectWithID:@"sakura"    name:@"Сакура"    symbol:@"camera.macro"],
+            [KyoTokProfileEffectOption effectWithID:@"rain"      name:@"Дождь"     symbol:@"cloud.rain"],
+            [KyoTokProfileEffectOption effectWithID:@"fireflies" name:@"Светлячки" symbol:@"sparkle"],
+            [KyoTokProfileEffectOption effectWithID:@"sparks"    name:@"Искры"     symbol:@"flame"],
+            [KyoTokProfileEffectOption effectWithID:@"matrix"    name:@"Матрица"   symbol:@"chevron.left.forwardslash.chevron.right"],
+        ];
+    });
+    return effects;
+}
+
++ (KyoTokProfileEffectOption *)profileEffectForID:(NSString *)identifier {
+    if (identifier.length > 0) {
+        for (KyoTokProfileEffectOption *opt in [self allProfileEffects]) {
+            if ([opt.identifier isEqualToString:identifier]) {
+                return opt;
+            }
+        }
+    }
+    return [self allProfileEffects].firstObject;
+}
+
+static NSString *KyoTokCachedProfileEffectID = nil;
+
++ (NSString *)selectedProfileEffectID {
+    @synchronized(self) {
+        if (!KyoTokCachedProfileEffectID) {
+            NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokProfileEffectIDDefaultsKey];
+            KyoTokCachedProfileEffectID = [self profileEffectForID:stored].identifier ?: @"none";
+        }
+        return KyoTokCachedProfileEffectID;
+    }
+}
+
++ (void)setSelectedProfileEffectID:(NSString *)identifier {
+    KyoTokProfileEffectOption *opt = [self profileEffectForID:identifier];
+    NSString *normalized = opt.identifier ?: @"none";
+    @synchronized(self) {
+        KyoTokCachedProfileEffectID = [normalized copy];
+        [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokProfileEffectIDDefaultsKey];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"profile_effect" }];
+    });
+}
+
++ (KyoTokProfileEffectOption *)activeProfileEffectOption {
+    return [self profileEffectForID:[self selectedProfileEffectID]];
+}
+
+#pragma mark - Auto-streak renewal settings
+
+static void KyoTokPostStreakPayloadChange(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"streak_payload" }];
+    });
+}
+
+static NSString *KyoTokTodayDateKey(void) {
+    static NSDateFormatter *fmt;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        fmt = [NSDateFormatter new];
+        fmt.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        fmt.dateFormat = @"yyyy-MM-dd";
+    });
+    @synchronized(fmt) {
+        fmt.timeZone = [NSTimeZone localTimeZone];
+        return [fmt stringFromDate:[NSDate date]];
+    }
+}
+
++ (NSString *)streakMode {
+    NSString *val = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokStreakModeDefaultsKey];
+    return [val isEqualToString:@"sticker"] ? @"sticker" : @"emoji";
+}
+
++ (void)setStreakMode:(NSString *)mode {
+    NSString *normalized = [mode isEqualToString:@"sticker"] ? @"sticker" : @"emoji";
+    [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokStreakModeDefaultsKey];
+    KyoTokPostStreakPayloadChange();
+}
+
++ (NSString *)streakEmoji {
+    NSString *val = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokStreakEmojiDefaultsKey];
+    NSString *trimmed = [val stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    return trimmed.length > 0 ? trimmed : @"🔥";
+}
+
++ (void)setStreakEmoji:(NSString *)emoji {
+    NSString *trimmed = [emoji stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString *normalized = trimmed.length > 0 ? trimmed : @"🔥";
+    if (normalized.length > 64) {
+        normalized = [normalized substringToIndex:64];
+    }
+    [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokStreakEmojiDefaultsKey];
+    KyoTokPostStreakPayloadChange();
+}
+
++ (NSString *)streakStickerID {
+    return [NSUserDefaults.standardUserDefaults stringForKey:KyoTokStreakStickerIDDefaultsKey] ?: @"";
+}
+
++ (void)setStreakStickerID:(NSString *)stickerID {
+    if (stickerID.length > 0) {
+        [NSUserDefaults.standardUserDefaults setObject:stickerID forKey:KyoTokStreakStickerIDDefaultsKey];
+    } else {
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:KyoTokStreakStickerIDDefaultsKey];
+    }
+    KyoTokPostStreakPayloadChange();
+}
+
++ (NSString *)streakStickerName {
+    return [NSUserDefaults.standardUserDefaults stringForKey:KyoTokStreakStickerNameDefaultsKey] ?: @"";
+}
+
++ (void)setStreakStickerName:(NSString *)name {
+    if (name.length > 0) {
+        [NSUserDefaults.standardUserDefaults setObject:name forKey:KyoTokStreakStickerNameDefaultsKey];
+    } else {
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:KyoTokStreakStickerNameDefaultsKey];
+    }
+}
+
++ (NSString *)streakStickerURL {
+    return [NSUserDefaults.standardUserDefaults stringForKey:KyoTokStreakStickerURLDefaultsKey] ?: @"";
+}
+
++ (void)setStreakStickerURL:(NSString *)urlString {
+    if (urlString.length > 0) {
+        [NSUserDefaults.standardUserDefaults setObject:urlString forKey:KyoTokStreakStickerURLDefaultsKey];
+    } else {
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:KyoTokStreakStickerURLDefaultsKey];
+    }
+}
+
++ (NSString *)streakSummary {
+    if ([[self streakMode] isEqualToString:@"sticker"] && [self streakStickerID].length > 0) {
+        NSString *name = [self streakStickerName];
+        return name.length > 0 ? name : @"Стикер";
+    }
+    NSString *emoji = [self streakEmoji];
+    if ([emoji isEqualToString:@"🔥"]) {
+        return @"🔥 Огонь";
+    }
+    return emoji;
+}
+
++ (BOOL)hasSentStreakTodayForConversationID:(NSString *)conversationID {
+    if (!conversationID.length) return YES;
+    NSString *today = KyoTokTodayDateKey();
+    @synchronized(self) {
+        NSDictionary *dict = [NSUserDefaults.standardUserDefaults dictionaryForKey:KyoTokStreakSentDatesDefaultsKey];
+        NSString *stored = [dict isKindOfClass:[NSDictionary class]] ? dict[conversationID] : nil;
+        return [stored isKindOfClass:[NSString class]] && [stored isEqualToString:today];
+    }
+}
+
++ (void)markStreakSentForConversationID:(NSString *)conversationID {
+    if (!conversationID.length) return;
+    NSString *today = KyoTokTodayDateKey();
+    @synchronized(self) {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        NSDictionary *existing = [defaults dictionaryForKey:KyoTokStreakSentDatesDefaultsKey];
+        NSMutableDictionary<NSString *, NSString *> *updated = [NSMutableDictionary dictionary];
+        if ([existing isKindOfClass:[NSDictionary class]]) {
+            [existing enumerateKeysAndObjectsUsingBlock:^(id key, id obj, BOOL *stop) {
+                if ([key isKindOfClass:[NSString class]] &&
+                    [obj isKindOfClass:[NSString class]] &&
+                    [(NSString *)obj isEqualToString:today]) {
+                    updated[key] = obj;
+                }
+            }];
+        }
+        updated[conversationID] = today;
+        [defaults setObject:[updated copy] forKey:KyoTokStreakSentDatesDefaultsKey];
+    }
+}
+
++ (NSUInteger)streakSentTodayCount {
+    NSString *today = KyoTokTodayDateKey();
+    __block NSUInteger count = 0;
+    @synchronized(self) {
+        NSDictionary *dict = [NSUserDefaults.standardUserDefaults dictionaryForKey:KyoTokStreakSentDatesDefaultsKey];
+        if ([dict isKindOfClass:[NSDictionary class]]) {
+            [dict enumerateKeysAndObjectsUsingBlock:^(id key, id obj, BOOL *stop) {
+                if ([obj isKindOfClass:[NSString class]] && [(NSString *)obj isEqualToString:today]) {
+                    count++;
+                }
+            }];
+        }
+    }
+    return count;
+}
+
++ (void)clearStreakSentHistory {
+    @synchronized(self) {
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:KyoTokStreakSentDatesDefaultsKey];
+    }
+}
+
 + (BOOL)hasSavedPetPosition {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     return [defaults objectForKey:KyoTokPetPosXDefaultsKey] != nil &&
@@ -1390,6 +1653,7 @@ static void KyoTokPostTabGlassChange(NSString *key) {
         KyoTokCachedPetID = @"cat";
         KyoTokCachedAvatarShapeID = @"circle";
         KyoTokCachedAppIconID = @"KyoTokIcon_Classic";
+        KyoTokCachedProfileEffectID = @"none";
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         [defaults removeObjectForKey:KyoTokValuesDefaultsKey];
         [defaults removeObjectForKey:KyoTokQuickIDsDefaultsKey];
@@ -1399,6 +1663,13 @@ static void KyoTokPostTabGlassChange(NSString *key) {
         [defaults removeObjectForKey:KyoTokPetIDDefaultsKey];
         [defaults removeObjectForKey:KyoTokAvatarShapeIDDefaultsKey];
         [defaults removeObjectForKey:KyoTokAppIconIDDefaultsKey];
+        [defaults removeObjectForKey:KyoTokProfileEffectIDDefaultsKey];
+        [defaults removeObjectForKey:KyoTokStreakModeDefaultsKey];
+        [defaults removeObjectForKey:KyoTokStreakEmojiDefaultsKey];
+        [defaults removeObjectForKey:KyoTokStreakStickerIDDefaultsKey];
+        [defaults removeObjectForKey:KyoTokStreakStickerNameDefaultsKey];
+        [defaults removeObjectForKey:KyoTokStreakStickerURLDefaultsKey];
+        [defaults removeObjectForKey:KyoTokStreakSentDatesDefaultsKey];
         [defaults removeObjectForKey:KyoTokPetPosXDefaultsKey];
         [defaults removeObjectForKey:KyoTokPetPosYDefaultsKey];
         [defaults removeObjectForKey:KyoTokTabGlassStyleKey];

@@ -807,6 +807,1432 @@ static void KyoTokInstallCaptionLongPressIfNeeded(AWEPlayInteractionDescriptionL
 
 %end
 
+#pragma mark - Auto-Streak Renewal & Sticker Cache
+
+static BOOL KyoTokAutoStreakBusy = NO;
+static NSUInteger KyoTokAutoStreakGen = 0;
+
+static NSMutableDictionary<NSString *, NSNumber *> *KyoTokConversationScenes(void) {
+    static NSMutableDictionary<NSString *, NSNumber *> *map;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        map = [NSMutableDictionary dictionary];
+    });
+    return map;
+}
+
+static NSMutableDictionary<NSString *, id> *KyoTokStickerCache(void) {
+    static NSMutableDictionary<NSString *, id> *cache;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [NSMutableDictionary dictionary];
+    });
+    return cache;
+}
+
+static NSHashTable<id> *KyoTokFavStickerManagers(void) {
+    static NSHashTable<id> *table;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        table = [NSHashTable weakObjectsHashTable];
+    });
+    return table;
+}
+
+static NSHashTable<id> *KyoTokRecentStickerProviders(void) {
+    static NSHashTable<id> *table;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        table = [NSHashTable weakObjectsHashTable];
+    });
+    return table;
+}
+
+static NSString *KyoTokFirstHTTPStringInObject(id obj) {
+    if (!obj) return nil;
+    if ([obj isKindOfClass:[NSString class]]) {
+        NSString *s = (NSString *)obj;
+        return [s hasPrefix:@"http"] ? s : nil;
+    }
+    if ([obj isKindOfClass:[NSArray class]]) {
+        for (id item in (NSArray *)obj) {
+            if ([item isKindOfClass:[NSString class]] && [(NSString *)item hasPrefix:@"http"]) {
+                return (NSString *)item;
+            }
+        }
+    }
+    if ([obj isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *dict = (NSDictionary *)obj;
+        for (NSString *key in @[ @"url_list", @"URLList", @"originURLList", @"origin_url_list", @"urlList", @"url", @"uri" ]) {
+            NSString *found = KyoTokFirstHTTPStringInObject(dict[key]);
+            if (found.length) return found;
+        }
+    }
+    return nil;
+}
+
+static NSString *KyoTokExtractURLStringFromURLModel(id urlModel) {
+    if (!urlModel) return nil;
+    if ([urlModel isKindOfClass:[NSString class]] ||
+        [urlModel isKindOfClass:[NSArray class]] ||
+        [urlModel isKindOfClass:[NSDictionary class]]) {
+        return KyoTokFirstHTTPStringInObject(urlModel);
+    }
+    NSArray<NSArray *> *lists = @[];
+    @try {
+        NSMutableArray *found = [NSMutableArray array];
+        if ([urlModel respondsToSelector:@selector(originURLList)]) {
+            id list = [(AWEURLModel *)urlModel originURLList];
+            if ([list isKindOfClass:[NSArray class]]) [found addObject:list];
+        }
+        if ([urlModel respondsToSelector:@selector(URLList)]) {
+            id list = [(AWEURLModel *)urlModel URLList];
+            if ([list isKindOfClass:[NSArray class]]) [found addObject:list];
+        }
+        lists = found;
+    } @catch (__unused NSException *ex) {
+        return nil;
+    }
+    for (NSArray *list in lists) {
+        for (id item in list) {
+            if ([item isKindOfClass:[NSString class]] && [(NSString *)item hasPrefix:@"http"]) {
+                return (NSString *)item;
+            }
+        }
+    }
+    return nil;
+}
+
+static NSString *KyoTokStringFromIDValue(id raw) {
+    if ([raw isKindOfClass:[NSString class]] && [(NSString *)raw length] > 0) {
+        return (NSString *)raw;
+    }
+    if ([raw isKindOfClass:[NSNumber class]] && [(NSNumber *)raw longLongValue] > 0) {
+        return [(NSNumber *)raw stringValue];
+    }
+    return nil;
+}
+
+static BOOL KyoTokSelectorReturnsObject(id obj, SEL sel) {
+    Method m = class_getInstanceMethod([obj class], sel);
+    if (!m) return NO;
+    char ret[8] = {0};
+    method_getReturnType(m, ret, sizeof(ret));
+    return ret[0] == '@';
+}
+
+static NSString *KyoTokStickerIDString(id item) {
+    if (!item) return nil;
+    if ([item isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *dict = (NSDictionary *)item;
+        for (NSString *key in @[ @"id", @"sticker_id", @"stickerID", @"stickerId", @"identifier" ]) {
+            NSString *sid = KyoTokStringFromIDValue(dict[key]);
+            if (sid.length) return sid;
+        }
+        id baseDict = dict[@"base"];
+        if ([baseDict isKindOfClass:[NSDictionary class]]) {
+            for (NSString *key in @[ @"id", @"sticker_id", @"stickerID", @"stickerId" ]) {
+                NSString *sid = KyoTokStringFromIDValue(((NSDictionary *)baseDict)[key]);
+                if (sid.length) return sid;
+            }
+        }
+        return nil;
+    }
+    @try {
+        if ([item respondsToSelector:@selector(stickerID)]) {
+            if (KyoTokSelectorReturnsObject(item, @selector(stickerID))) {
+                NSString *sid = KyoTokStringFromIDValue([(KyoTokIMStickerItem *)item stickerID]);
+                if (sid.length) return sid;
+            } else {
+                long long sid = [(KyoTokIMStickerBase *)item stickerID];
+                if (sid > 0) return [NSString stringWithFormat:@"%lld", sid];
+            }
+        }
+        if ([item respondsToSelector:@selector(identifier)] &&
+            KyoTokSelectorReturnsObject(item, @selector(identifier))) {
+            NSString *sid = KyoTokStringFromIDValue([(AWEIMStickerModel *)item identifier]);
+            if (sid.length) return sid;
+        }
+        if ([item respondsToSelector:@selector(base)] &&
+            KyoTokSelectorReturnsObject(item, @selector(base))) {
+            id base = [(KyoTokIMStickerItem *)item base];
+            if ([base respondsToSelector:@selector(stickerID)]) {
+                if (KyoTokSelectorReturnsObject(base, @selector(stickerID))) {
+                    NSString *sid = KyoTokStringFromIDValue([(KyoTokIMStickerItem *)base stickerID]);
+                    if (sid.length) return sid;
+                } else {
+                    long long sid = [(KyoTokIMStickerBase *)base stickerID];
+                    if (sid > 0) return [NSString stringWithFormat:@"%lld", sid];
+                }
+            }
+        }
+    } @catch (__unused NSException *ex) {}
+    return nil;
+}
+
+static NSString *KyoTokStickerNameString(id item) {
+    if (!item) return @"Стикер";
+    if ([item isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *dict = (NSDictionary *)item;
+        for (NSString *key in @[ @"name", @"display_name", @"displayName", @"title" ]) {
+            id val = dict[key];
+            if ([val isKindOfClass:[NSString class]] && [(NSString *)val length] > 0) {
+                return (NSString *)val;
+            }
+        }
+        id baseDict = dict[@"base"];
+        if ([baseDict isKindOfClass:[NSDictionary class]]) {
+            id title = ((NSDictionary *)baseDict)[@"title"] ?: ((NSDictionary *)baseDict)[@"name"];
+            if ([title isKindOfClass:[NSString class]] && [(NSString *)title length] > 0) {
+                return (NSString *)title;
+            }
+        }
+        return @"Стикер";
+    }
+    @try {
+        if ([item respondsToSelector:@selector(name)] && KyoTokSelectorReturnsObject(item, @selector(name))) {
+            id name = [(KyoTokIMStickerItem *)item name];
+            if ([name isKindOfClass:[NSString class]] && [(NSString *)name length] > 0) {
+                return (NSString *)name;
+            }
+        }
+        if ([item respondsToSelector:@selector(displayName)] && KyoTokSelectorReturnsObject(item, @selector(displayName))) {
+            id name = [(AWEIMStickerModel *)item displayName];
+            if ([name isKindOfClass:[NSString class]] && [(NSString *)name length] > 0) {
+                return (NSString *)name;
+            }
+        }
+        if ([item respondsToSelector:@selector(base)] && KyoTokSelectorReturnsObject(item, @selector(base))) {
+            id base = [(KyoTokIMStickerItem *)item base];
+            if ([base respondsToSelector:@selector(title)] && KyoTokSelectorReturnsObject(base, @selector(title))) {
+                id title = [(KyoTokIMStickerBase *)base title];
+                if ([title isKindOfClass:[NSString class]] && [(NSString *)title length] > 0) {
+                    return (NSString *)title;
+                }
+            }
+        }
+    } @catch (__unused NSException *ex) {}
+    return @"Стикер";
+}
+
+static NSString *KyoTokStickerThumbURL(id item) {
+    if (!item) return nil;
+    if ([item isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *dict = (NSDictionary *)item;
+        for (NSString *key in @[ @"static_url", @"animate_url", @"thumbnail", @"image", @"url_model", @"url" ]) {
+            NSString *u = KyoTokFirstHTTPStringInObject(dict[key]);
+            if (u.length) return u;
+        }
+        id baseDict = dict[@"base"];
+        if ([baseDict isKindOfClass:[NSDictionary class]]) {
+            for (NSString *key in @[ @"thumbnail", @"image", @"static_url", @"animate_url" ]) {
+                NSString *u = KyoTokFirstHTTPStringInObject(((NSDictionary *)baseDict)[key]);
+                if (u.length) return u;
+            }
+        }
+        return nil;
+    }
+    @try {
+        if ([item respondsToSelector:@selector(urlModel)] && KyoTokSelectorReturnsObject(item, @selector(urlModel))) {
+            NSString *u = KyoTokExtractURLStringFromURLModel([(KyoTokIMStickerItem *)item urlModel]);
+            if (u.length) return u;
+        }
+        if ([item respondsToSelector:@selector(staticURLModel)] && KyoTokSelectorReturnsObject(item, @selector(staticURLModel))) {
+            NSString *u = KyoTokExtractURLStringFromURLModel([(AWEIMStickerModel *)item staticURLModel]);
+            if (u.length) return u;
+        }
+        if ([item respondsToSelector:@selector(animateURLModel)] && KyoTokSelectorReturnsObject(item, @selector(animateURLModel))) {
+            NSString *u = KyoTokExtractURLStringFromURLModel([(AWEIMStickerModel *)item animateURLModel]);
+            if (u.length) return u;
+        }
+        if ([item respondsToSelector:@selector(base)] && KyoTokSelectorReturnsObject(item, @selector(base))) {
+            id base = [(KyoTokIMStickerItem *)item base];
+            if ([base respondsToSelector:@selector(thumbnail)] && KyoTokSelectorReturnsObject(base, @selector(thumbnail))) {
+                NSString *u = KyoTokExtractURLStringFromURLModel([(KyoTokIMStickerBase *)base thumbnail]);
+                if (u.length) return u;
+            }
+            if ([base respondsToSelector:@selector(image)] && KyoTokSelectorReturnsObject(base, @selector(image))) {
+                NSString *u = KyoTokExtractURLStringFromURLModel([(KyoTokIMStickerBase *)base image]);
+                if (u.length) return u;
+            }
+        }
+    } @catch (__unused NSException *ex) {}
+    return nil;
+}
+
+static void KyoTokCacheStickerItem(id item) {
+    NSString *sid = KyoTokStickerIDString(item);
+    if (!sid.length) return;
+    NSMutableDictionary<NSString *, id> *cache = KyoTokStickerCache();
+    @synchronized(cache) {
+        if (cache.count >= 240 && !cache[sid]) {
+            [cache removeAllObjects];
+        }
+        // Prefer real model objects over raw dictionaries when both exist.
+        id existing = cache[sid];
+        if (!existing || ([existing isKindOfClass:[NSDictionary class]] && ![item isKindOfClass:[NSDictionary class]])) {
+            cache[sid] = item;
+        }
+    }
+}
+
+static void KyoTokCollectStickersFromObjectDepth(id source, NSMutableArray<NSDictionary *> *outList, NSMutableSet<NSString *> *seenIDs, NSUInteger depth) {
+    if (!source || depth > 4) return;
+    if ([source isKindOfClass:[NSData class]]) {
+        @try {
+            id parsed = [NSJSONSerialization JSONObjectWithData:(NSData *)source options:0 error:nil];
+            if (parsed) KyoTokCollectStickersFromObjectDepth(parsed, outList, seenIDs, depth + 1);
+        } @catch (__unused NSException *ex) {}
+        return;
+    }
+    if ([source isKindOfClass:[NSString class]]) {
+        NSString *str = (NSString *)source;
+        if (str.length > 2 && ([str hasPrefix:@"{"] || [str hasPrefix:@"["])) {
+            NSData *data = [str dataUsingEncoding:NSUTF8StringEncoding];
+            if (data.length > 2) {
+                @try {
+                    id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                    if (parsed) KyoTokCollectStickersFromObjectDepth(parsed, outList, seenIDs, depth + 1);
+                } @catch (__unused NSException *ex) {}
+            }
+        }
+        return;
+    }
+    if ([source isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *dict = (NSDictionary *)source;
+        NSString *sid = KyoTokStickerIDString(dict);
+        if (sid.length > 0) {
+            KyoTokCacheStickerItem(dict);
+            if (outList && ![seenIDs containsObject:sid]) {
+                [seenIDs addObject:sid];
+                [outList addObject:@{
+                    @"id": sid,
+                    @"name": KyoTokStickerNameString(dict) ?: @"Стикер",
+                    @"url": KyoTokStickerThumbURL(dict) ?: @"",
+                }];
+            }
+            return;
+        }
+        for (id val in dict.allValues) {
+            KyoTokCollectStickersFromObjectDepth(val, outList, seenIDs, depth + 1);
+        }
+        return;
+    }
+
+    NSArray *items = nil;
+    if ([source isKindOfClass:[NSArray class]]) {
+        items = (NSArray *)source;
+    } else if ([source isKindOfClass:[NSSet class]]) {
+        items = [(NSSet *)source allObjects];
+    } else {
+        // Single sticker model object directly.
+        NSString *sid = KyoTokStickerIDString(source);
+        if (sid.length > 0) {
+            KyoTokCacheStickerItem(source);
+            if (outList && ![seenIDs containsObject:sid]) {
+                [seenIDs addObject:sid];
+                [outList addObject:@{
+                    @"id": sid,
+                    @"name": KyoTokStickerNameString(source) ?: @"Стикер",
+                    @"url": KyoTokStickerThumbURL(source) ?: @"",
+                }];
+            }
+        }
+        return;
+    }
+
+    for (id item in items) {
+        if ([item isKindOfClass:[NSData class]] || [item isKindOfClass:[NSString class]] ||
+            [item isKindOfClass:[NSArray class]] || [item isKindOfClass:[NSSet class]]) {
+            KyoTokCollectStickersFromObjectDepth(item, outList, seenIDs, depth + 1);
+            continue;
+        }
+        NSString *sid = KyoTokStickerIDString(item);
+        if (!sid.length) {
+            if ([item isKindOfClass:[NSDictionary class]]) {
+                KyoTokCollectStickersFromObjectDepth(item, outList, seenIDs, depth + 1);
+            }
+            continue;
+        }
+        KyoTokCacheStickerItem(item);
+        if (!outList || [seenIDs containsObject:sid]) continue;
+        [seenIDs addObject:sid];
+        NSString *name = KyoTokStickerNameString(item);
+        NSString *url = KyoTokStickerThumbURL(item) ?: @"";
+        [outList addObject:@{
+            @"id": sid,
+            @"name": name ?: @"Стикер",
+            @"url": url,
+        }];
+    }
+}
+
+static void KyoTokCollectStickersFromObject(id source, NSMutableArray<NSDictionary *> *outList, NSMutableSet<NSString *> *seenIDs) {
+    KyoTokCollectStickersFromObjectDepth(source, outList, seenIDs, 0);
+}
+
+static id KyoTokSharedRecentStickerProvider(void) {
+    NSArray *existing = KyoTokWeakAll(KyoTokRecentStickerProviders());
+    if (existing.count > 0) return existing.lastObject;
+    static id sharedProv = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        Class cls = objc_getClass("_TtC17TikTokIMImplSwift32StickersRecentSentProviderIMImpl");
+        if (cls) {
+            @try {
+                sharedProv = [[cls alloc] init];
+            } @catch (__unused NSException *ex) {}
+        }
+    });
+    return sharedProv;
+}
+
+static void KyoTokHarvestCachedStickers(NSMutableArray<NSDictionary *> *outList, NSMutableSet<NSString *> *seenIDs) {
+    // 1. Official StickersRecentSentProviderIMImpl (safe Swift->ObjC bridged array).
+    NSUInteger beforeProv = seenIDs.count;
+    id prov = KyoTokSharedRecentStickerProvider();
+    if (prov && [prov respondsToSelector:@selector(getRecentStickerList)]) {
+        @try {
+            id list = [(KyoTokRecentSentStickerProvider *)prov getRecentStickerList];
+            KyoTokCollectStickersFromObject(list, outList, seenIDs);
+        } @catch (__unused NSException *ex) {}
+    }
+    NSUInteger provCount = seenIDs.count - beforeProv;
+
+    // 2. Persistent StickerStorage getters (recent + favorites only).
+    NSUInteger beforeStorage = seenIDs.count;
+    Class storageCls = objc_getClass("_TtC15TikTokIMSticker14StickerStorage");
+    if (storageCls) {
+        @try {
+            if ([storageCls respondsToSelector:@selector(im_getRecentSentStickers)]) {
+                KyoTokCollectStickersFromObject([(id)storageCls im_getRecentSentStickers], outList, seenIDs);
+            }
+            if ([storageCls respondsToSelector:@selector(im_getFavStickerList)]) {
+                KyoTokCollectStickersFromObject([(id)storageCls im_getFavStickerList], outList, seenIDs);
+            }
+            if ([storageCls respondsToSelector:@selector(im_getFavoriteList)]) {
+                KyoTokCollectStickersFromObject([(id)storageCls im_getFavoriteList], outList, seenIDs);
+            }
+        } @catch (__unused NSException *ex) {}
+    }
+    NSUInteger storageCount = seenIDs.count - beforeStorage;
+
+    // 3. Live favorite sticker managers captured via hook.
+    NSUInteger beforeFav = seenIDs.count;
+    for (id favMgr in KyoTokWeakAll(KyoTokFavStickerManagers())) {
+        @try {
+            if ([favMgr respondsToSelector:@selector(dataSource)]) {
+                id ds = [(KyoTokIMStickerFavoriteDataManager *)favMgr dataSource];
+                KyoTokCollectStickersFromObject(ds, outList, seenIDs);
+            }
+        } @catch (__unused NSException *ex) {}
+    }
+    NSUInteger favCount = seenIDs.count - beforeFav;
+
+    // 4. Any already-cached sticker items seen this session.
+    NSUInteger beforeCache = seenIDs.count;
+    NSMutableDictionary<NSString *, id> *cache = KyoTokStickerCache();
+    NSArray *cachedItems = nil;
+    @synchronized(cache) {
+        cachedItems = cache.allValues;
+    }
+    KyoTokCollectStickersFromObject(cachedItems, outList, seenIDs);
+    NSUInteger cacheCount = seenIDs.count - beforeCache;
+
+    if (outList) {
+        os_log(OS_LOG_DEFAULT,
+               "KyoTok stickers harvest total=%lu (prov=%lu storage=%lu fav=%lu cache=%lu)",
+               (unsigned long)outList.count,
+               (unsigned long)provCount,
+               (unsigned long)storageCount,
+               (unsigned long)favCount,
+               (unsigned long)cacheCount);
+    }
+}
+
+void KyoTokLoadUserStickers(void (^completion)(NSArray<NSDictionary *> *items)) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        BOOL triggeredFetch = NO;
+        id prov = KyoTokSharedRecentStickerProvider();
+        if (prov && [prov respondsToSelector:@selector(getRecentStickerListWithRefreshIfNeeded:)]) {
+            @try {
+                [(KyoTokRecentSentStickerProvider *)prov getRecentStickerListWithRefreshIfNeeded:^(id list) {
+                    NSMutableSet<NSString *> *s = [NSMutableSet set];
+                    KyoTokCollectStickersFromObject(list, nil, s);
+                }];
+                triggeredFetch = YES;
+            } @catch (__unused NSException *ex) {}
+        }
+        for (id favMgr in KyoTokWeakAll(KyoTokFavStickerManagers())) {
+            if ([favMgr respondsToSelector:@selector(preloadFavoriteList)]) {
+                @try {
+                    [(KyoTokIMStickerFavoriteDataManager *)favMgr preloadFavoriteList];
+                    triggeredFetch = YES;
+                } @catch (__unused NSException *ex) {}
+            }
+        }
+
+        NSMutableArray<NSDictionary *> *list = [NSMutableArray array];
+        NSMutableSet<NSString *> *seen = [NSMutableSet set];
+        KyoTokHarvestCachedStickers(list, seen);
+
+        if (list.count == 0 && triggeredFetch) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.85 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                NSMutableArray<NSDictionary *> *retryList = [NSMutableArray array];
+                NSMutableSet<NSString *> *retrySeen = [NSMutableSet set];
+                KyoTokHarvestCachedStickers(retryList, retrySeen);
+                if (completion) completion([retryList copy]);
+            });
+            return;
+        }
+        if (completion) completion([list copy]);
+    });
+}
+
+static BOOL KyoTokConversationHasOngoingStreak(NSString *cid) {
+    if (!cid.length) return NO;
+    Class streakSvc = objc_getClass("AWEStreakService");
+    if (!streakSvc || ![streakSvc respondsToSelector:@selector(getStreakModelWithConversationID:scene:)]) {
+        return NO;
+    }
+
+    Class calcInfoCls = objc_getClass("_TtC17TikTokIMImplSwift25StreakStatusCalculateInfo");
+    Class calcToolCls = objc_getClass("_TtC17TikTokIMImplSwift27StreakStatusCalculateToolV2");
+    Class statusUtilsCls = objc_getClass("_TtC17TikTokIMImplSwift17StreakStatusUtils");
+
+    NSMutableArray<NSNumber *> *scenes = [NSMutableArray array];
+    NSNumber *learned = nil;
+    NSMutableDictionary<NSString *, NSNumber *> *sceneMap = KyoTokConversationScenes();
+    @synchronized(sceneMap) {
+        learned = sceneMap[cid];
+    }
+    if (learned) [scenes addObject:learned];
+    for (NSNumber *candidate in @[ @0, @1, @2 ]) {
+        if (![scenes containsObject:candidate]) [scenes addObject:candidate];
+    }
+
+    NSTimeInterval nowSec = [[NSDate date] timeIntervalSince1970];
+    for (NSNumber *sceneNum in scenes) {
+        AWEStreakBusinessModel *bizModel = nil;
+        @try {
+            bizModel = [(id)streakSvc getStreakModelWithConversationID:cid scene:sceneNum.integerValue];
+        } @catch (__unused NSException *ex) {
+            continue;
+        }
+        if (!bizModel) continue;
+        if ([bizModel respondsToSelector:@selector(isEmptyModel)] && [bizModel isEmptyModel]) {
+            continue;
+        }
+
+        id calcInfo = KyoTokReadObjectIvar(bizModel, "$__lazy_storage_$_calculateInfo");
+        if (!calcInfo && calcInfoCls && [calcInfoCls instancesRespondToSelector:@selector(initWithStreakValue:)]) {
+            id rawStreak = KyoTokReadObjectIvar(bizModel, "streakModel");
+            if (rawStreak) {
+                @try {
+                    calcInfo = [[calcInfoCls alloc] initWithStreakValue:rawStreak];
+                } @catch (__unused NSException *ex) {}
+            }
+        }
+        if (!calcInfo) continue;
+
+        long long endAt = 0;
+        if ([calcInfo respondsToSelector:@selector(endAt)]) {
+            endAt = [(KyoTokStreakCalcInfo *)calcInfo endAt];
+        }
+        if (endAt <= 0) continue;
+
+        long long anchor = (endAt > 100000000000LL)
+            ? (long long)llround(nowSec * 1000.0)
+            : (long long)llround(nowSec);
+
+        if (calcToolCls && statusUtilsCls &&
+            [calcToolCls respondsToSelector:@selector(getStreakStatusWithInfo:anchorTime:)] &&
+            [statusUtilsCls respondsToSelector:@selector(isOngoing:)]) {
+            @try {
+                NSInteger status = [(id)calcToolCls getStreakStatusWithInfo:calcInfo anchorTime:anchor];
+                if ([(id)statusUtilsCls isOngoing:status]) {
+                    return YES;
+                }
+            } @catch (__unused NSException *ex) {}
+        } else if (endAt > anchor) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL KyoTokSendNativeTikTokFireToConversation(TIMOConversation *conv, id chatModel) {
+    if (!conv || ![conv respondsToSelector:@selector(identifier)]) return NO;
+    NSString *cid = [conv identifier];
+    if (!cid.length) return NO;
+
+    Class vmCls = objc_getClass("AWEIMLightInteractionEntranceViewModel");
+    Class ctxCls = objc_getClass("AWEIMLightInteractionSendContext");
+    Class cfgCls = objc_getClass("AWEIMLightInteractionConfigModel");
+    if (!vmCls || !ctxCls || !cfgCls) return NO;
+
+    NSMutableArray<AWEIMLightInteractionConfigModel *> *candidates = [NSMutableArray array];
+
+    // 1. Prefer TikTok's own light-interaction config for this chat model if it's a streak/fire interaction.
+    Class liSvcCls = objc_getClass("AWEIMChatListCellLightInteractionService");
+    if (chatModel && liSvcCls && [liSvcCls respondsToSelector:@selector(getLightInteractionConfigWithChatModel:)]) {
+        @try {
+            AWEIMLightInteractionConfigModel *chatCfg = [liSvcCls getLightInteractionConfigWithChatModel:chatModel];
+            NSString *iname = (chatCfg && [chatCfg respondsToSelector:@selector(interactionName)]) ? [chatCfg interactionName] : nil;
+            if (iname.length > 0 &&
+                ([iname.lowercaseString containsString:@"fire"] ||
+                 [iname.lowercaseString containsString:@"streak"] ||
+                 [iname.lowercaseString containsString:@"nudge"])) {
+                [candidates addObject:chatCfg];
+            }
+        } @catch (__unused NSException *ex) {}
+    }
+
+    // 2. Explicit TikTok native streak fire / nudge interaction names.
+    for (NSString *name in @[ @"dm_streaks_fire", @"streak_remind", @"dm_nudge" ]) {
+        @try {
+            AWEIMLightInteractionConfigModel *cfg = [[cfgCls alloc] init];
+            if ([cfg respondsToSelector:@selector(setInteractionName:)]) {
+                [cfg setInteractionName:name];
+                [candidates addObject:cfg];
+            }
+        } @catch (__unused NSException *ex) {}
+    }
+
+    BOOL isGroup = [conv respondsToSelector:@selector(isGroupChat)] ? [conv isGroupChat] : NO;
+    for (AWEIMLightInteractionConfigModel *cfg in candidates) {
+        @try {
+            AWEIMLightInteractionEntranceViewModel *vm = [[vmCls alloc] initWithEntranceConfig:cfg];
+            id resModel = (vm && [vm respondsToSelector:@selector(resourceModel)]) ? [vm resourceModel] : nil;
+            NSString *iname = [cfg respondsToSelector:@selector(interactionName)] ? [cfg interactionName] : @"";
+            if (!vm || !resModel) continue;
+
+            AWEIMLightInteractionSendContext *ctx = [[ctxCls alloc] init];
+            if ([ctx respondsToSelector:@selector(setConversationId:)]) [ctx setConversationId:cid];
+            if ([ctx respondsToSelector:@selector(setInteractionName:)]) [ctx setInteractionName:iname];
+            if ([ctx respondsToSelector:@selector(setIsGroupChat:)]) [ctx setIsGroupChat:isGroup];
+            if ([ctx respondsToSelector:@selector(setNeedPermisson:)]) [ctx setNeedPermisson:NO];
+            if ([ctx respondsToSelector:@selector(setNeedVibration:)]) [ctx setNeedVibration:NO];
+            if ([ctx respondsToSelector:@selector(setEntranceShowToast:)]) [ctx setEntranceShowToast:NO];
+            if ([ctx respondsToSelector:@selector(setEnterFrom:)]) [ctx setEnterFrom:@"notification_page"];
+
+            if ([vm respondsToSelector:@selector(sendLightInteractionMessageWithContext:withCompletion:)]) {
+                [vm sendLightInteractionMessageWithContext:ctx withCompletion:nil];
+                os_log(OS_LOG_DEFAULT, "KyoTok native TikTok fire sent via '%{public}@' to %{public}@", iname, cid);
+                return YES;
+            }
+        } @catch (NSException *ex) {
+            os_log_error(OS_LOG_DEFAULT, "KyoTok native fire failed: %{public}@", ex.reason ?: @"?");
+        }
+    }
+    return NO;
+}
+
+static BOOL KyoTokSendStreakPayloadToConversation(TIMOConversation *conv, id chatModel, NSString *mode, NSString *emojiText, NSString *stickerID) {
+    if (!conv) return NO;
+
+    // 0. Default "🔥" mode: send TikTok's native streak fire light-interaction first.
+    BOOL isDefaultFire = ![mode isEqualToString:@"sticker"] &&
+                         (emojiText.length == 0 || [emojiText isEqualToString:@"🔥"]);
+    if (isDefaultFire) {
+        if (KyoTokSendNativeTikTokFireToConversation(conv, chatModel)) {
+            return YES;
+        }
+    }
+
+    Class sendCtrlCls = objc_getClass("AWEIMSendMessageController");
+    if (!sendCtrlCls || ![sendCtrlCls respondsToSelector:@selector(sharedInstance)]) return NO;
+    AWEIMSendMessageController *ctrl = [sendCtrlCls sharedInstance];
+    if (!ctrl || ![ctrl respondsToSelector:@selector(sendMessage:conversation:)]) return NO;
+
+    id sendModel = nil;
+
+    // 1. Sticker mode if user picked a TikTok sticker and we have its live IMStickerItem.
+    if ([mode isEqualToString:@"sticker"] && stickerID.length > 0) {
+        id stickerObj = nil;
+        NSMutableDictionary<NSString *, id> *cache = KyoTokStickerCache();
+        @synchronized(cache) {
+            stickerObj = cache[stickerID];
+        }
+        if (!stickerObj) {
+            NSMutableSet<NSString *> *seen = [NSMutableSet set];
+            KyoTokHarvestCachedStickers(nil, seen);
+            @synchronized(cache) {
+                stickerObj = cache[stickerID];
+            }
+        }
+        Class creatorCls = objc_getClass("_TtC17TikTokIMImplSwift31AWEIMStickerMessageModelCreater");
+        if (stickerObj && ![stickerObj isKindOfClass:[NSDictionary class]] && creatorCls &&
+            [creatorCls respondsToSelector:@selector(createStickerMessageWith:messageSource:fromScene:usernameForNudge:)]) {
+            @try {
+                sendModel = [(id)creatorCls createStickerMessageWith:stickerObj
+                                                       messageSource:0
+                                                           fromScene:0
+                                                    usernameForNudge:nil];
+            } @catch (NSException *ex) {
+                os_log_error(OS_LOG_DEFAULT, "KyoTok streak sticker model failed: %{public}@", ex.reason ?: @"?");
+            }
+        }
+    }
+
+    // 2. Custom emoji/text or fallback text message (🔥 by default).
+    if (!sendModel) {
+        NSString *text = emojiText.length > 0 ? emojiText : @"🔥";
+        Class contentCls = objc_getClass("AWEIMTextMessageContent");
+        Class textModelCls = objc_getClass("AWEIMSendTextMessageModel");
+        if (!contentCls || !textModelCls) return NO;
+        @try {
+            AWEIMTextMessageContent *content = [[contentCls alloc] initWithText:text];
+            if (content) {
+                sendModel = [[textModelCls alloc] initWithContent:content];
+            }
+        } @catch (NSException *ex) {
+            os_log_error(OS_LOG_DEFAULT, "KyoTok streak text model failed: %{public}@", ex.reason ?: @"?");
+            return NO;
+        }
+    }
+
+    if (!sendModel) return NO;
+    @try {
+        id result = [ctrl sendMessage:sendModel conversation:conv];
+        return result != nil;
+    } @catch (NSException *ex) {
+        os_log_error(OS_LOG_DEFAULT, "KyoTok streak sendMessage failed: %{public}@", ex.reason ?: @"?");
+        return NO;
+    }
+}
+
+static void KyoTokSendStreakBatch(NSArray<TIMOConversation *> *targets,
+                                  NSDictionary<NSString *, id> *chatModelsByID,
+                                  NSUInteger index,
+                                  NSUInteger sentCount,
+                                  NSString *mode,
+                                  NSString *emojiText,
+                                  NSString *stickerID,
+                                  BOOL manual) {
+    if (index >= targets.count) {
+        KyoTokAutoStreakBusy = NO;
+        if (sentCount > 0) {
+            [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Огоньки продлены: %lu", (unsigned long)sentCount]];
+        } else if (manual) {
+            [KyoTokGlassPanel showToast:@"Не удалось продлить огоньки"];
+        }
+        return;
+    }
+
+    TIMOConversation *conv = targets[index];
+    NSString *cid = [conv respondsToSelector:@selector(identifier)] ? [conv identifier] : nil;
+    NSUInteger nextSent = sentCount;
+    if (cid.length > 0 && ![KyoTokSettings hasSentStreakTodayForConversationID:cid]) {
+        id chatModel = chatModelsByID[cid];
+        BOOL ok = KyoTokSendStreakPayloadToConversation(conv, chatModel, mode, emojiText, stickerID);
+        if (ok) {
+            [KyoTokSettings markStreakSentForConversationID:cid];
+            nextSent++;
+            os_log(OS_LOG_DEFAULT, "KyoTok auto-streak sent to %{public}@ (mode=%{public}@)", cid, mode);
+        }
+    }
+
+    if (index + 1 >= targets.count) {
+        KyoTokSendStreakBatch(targets, chatModelsByID, index + 1, nextSent, mode, emojiText, stickerID, manual);
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.25 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        KyoTokSendStreakBatch(targets, chatModelsByID, index + 1, nextSent, mode, emojiText, stickerID, manual);
+    });
+}
+
+void KyoTokRenewStreaksNow(BOOL manual) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!manual && ![KyoTokSettings boolForKey:@"auto_streak"]) return;
+        if (KyoTokAutoStreakBusy) {
+            if (manual) [KyoTokGlassPanel showToast:@"Огоньки уже отправляются…"];
+            return;
+        }
+
+        // Gather all known conversations from weak registry, data sources, AND AWEIMInboxDataManager.
+        NSMutableDictionary<NSString *, TIMOConversation *> *byID = [NSMutableDictionary dictionary];
+        for (TIMOConversation *conv in KyoTokWeakAll(KyoTokActiveConversations())) {
+            if (![conv respondsToSelector:@selector(identifier)]) continue;
+            NSString *cid = [conv identifier];
+            if (cid.length > 0) byID[cid] = conv;
+        }
+        for (TIMOConversationsDataSource *ds in KyoTokWeakAll(KyoTokActiveConversationSources())) {
+            if (![ds respondsToSelector:@selector(currentConversations)]) continue;
+            NSArray *list = [ds currentConversations];
+            if (![list isKindOfClass:[NSArray class]]) continue;
+            for (id obj in list) {
+                if (![obj respondsToSelector:@selector(identifier)]) continue;
+                NSString *cid = [(TIMOConversation *)obj identifier];
+                if (cid.length > 0) byID[cid] = (TIMOConversation *)obj;
+            }
+        }
+
+        NSUInteger inboxModelsCount = 0;
+        NSMutableDictionary<NSString *, id> *chatModelsByID = [NSMutableDictionary dictionary];
+        Class inboxMgrCls = objc_getClass("AWEIMInboxDataManager");
+        if (inboxMgrCls && [inboxMgrCls respondsToSelector:@selector(sharedInstance)]) {
+            @try {
+                AWEIMInboxDataManager *inboxMgr = [inboxMgrCls sharedInstance];
+                NSMutableArray *chats = [NSMutableArray array];
+                if ([inboxMgr respondsToSelector:@selector(getAllChatModels)]) {
+                    NSArray *all = [inboxMgr getAllChatModels];
+                    if ([all isKindOfClass:[NSArray class]]) [chats addObjectsFromArray:all];
+                }
+                if ([inboxMgr respondsToSelector:@selector(getShareableChatModels)]) {
+                    NSArray *shareable = [inboxMgr getShareableChatModels];
+                    if ([shareable isKindOfClass:[NSArray class]]) [chats addObjectsFromArray:shareable];
+                }
+                if ([inboxMgr respondsToSelector:@selector(getRecentChatModelsWithLimitCount:)]) {
+                    NSArray *recent = [inboxMgr getRecentChatModelsWithLimitCount:100];
+                    if ([recent isKindOfClass:[NSArray class]]) [chats addObjectsFromArray:recent];
+                }
+                inboxModelsCount = chats.count;
+                Class convCls = objc_getClass("TIMOConversation");
+                for (id item in chats) {
+                    AWEIMChatModel *chat = (AWEIMChatModel *)item;
+                    NSString *cid = nil;
+                    if ([chat respondsToSelector:@selector(ci_sessionId)]) cid = [chat ci_sessionId];
+                    if (!cid.length && [chat respondsToSelector:@selector(sessionId)]) cid = [chat sessionId];
+                    if (!cid.length) cid = KyoTokReadObjectIvar(chat, "_sessionId");
+                    if (![cid isKindOfClass:[NSString class]] || cid.length == 0) continue;
+                    if (!chatModelsByID[cid]) chatModelsByID[cid] = chat;
+                    if (byID[cid]) continue;
+
+                    TIMOConversation *conv = nil;
+                    if ([chat respondsToSelector:@selector(conversation)]) {
+                        id c = [chat conversation];
+                        if (c && [c respondsToSelector:@selector(identifier)]) conv = (TIMOConversation *)c;
+                    }
+                    if (!conv && [chat respondsToSelector:@selector(previewConversation)]) {
+                        id c = [chat previewConversation];
+                        if (c && [c respondsToSelector:@selector(identifier)]) conv = (TIMOConversation *)c;
+                    }
+                    if (!conv) {
+                        id c = KyoTokReadObjectIvar(chat, "_conversation");
+                        if (c && [c respondsToSelector:@selector(identifier)]) conv = (TIMOConversation *)c;
+                    }
+                    if (!conv && convCls && [convCls respondsToSelector:@selector(instanceWithSDKInstance:conversationIdentifier:)]) {
+                        id c = [convCls instanceWithSDKInstance:nil conversationIdentifier:cid];
+                        if (c && [c respondsToSelector:@selector(identifier)]) conv = (TIMOConversation *)c;
+                    }
+                    if (conv) {
+                        byID[cid] = conv;
+                        KyoTokWeakAdd(KyoTokActiveConversations(), conv);
+                    }
+                }
+            } @catch (NSException *ex) {
+                os_log_error(OS_LOG_DEFAULT, "KyoTok inboxMgr scan failed: %{public}@", ex.reason ?: @"?");
+            }
+        }
+
+        os_log(OS_LOG_DEFAULT, "KyoTok auto-streak scan convs=%lu inboxModels=%lu manual=%d",
+               (unsigned long)byID.count, (unsigned long)inboxModelsCount, manual);
+
+        if (byID.count == 0) {
+            if (manual) {
+                [KyoTokGlassPanel showToast:@"Чаты ещё загружаются…"];
+            }
+            return;
+        }
+
+        NSMutableArray<TIMOConversation *> *targets = [NSMutableArray array];
+        [byID enumerateKeysAndObjectsUsingBlock:^(NSString *cid, TIMOConversation *conv, BOOL *stop) {
+            if ([conv respondsToSelector:@selector(isCurrentUserAParticipant)] &&
+                ![conv isCurrentUserAParticipant]) {
+                return;
+            }
+            if ([KyoTokSettings hasSentStreakTodayForConversationID:cid]) {
+                return;
+            }
+            if (KyoTokConversationHasOngoingStreak(cid)) {
+                [targets addObject:conv];
+            }
+        }];
+
+        os_log(OS_LOG_DEFAULT, "KyoTok auto-streak ongoing targets=%lu", (unsigned long)targets.count);
+
+        if (targets.count == 0) {
+            if (manual) {
+                [KyoTokGlassPanel showToast:@"Активных огоньков для продления нет"];
+            }
+            return;
+        }
+
+        NSString *mode = [KyoTokSettings streakMode];
+        NSString *emoji = [KyoTokSettings streakEmoji];
+        NSString *stickerID = [KyoTokSettings streakStickerID];
+        KyoTokAutoStreakBusy = YES;
+        os_log(OS_LOG_DEFAULT, "KyoTok auto-streak starting batch count=%lu mode=%{public}@",
+               (unsigned long)targets.count, mode);
+        KyoTokSendStreakBatch([targets copy], [chatModelsByID copy], 0, 0, mode, emoji, stickerID, manual);
+    });
+}
+
+void KyoTokScheduleAutoStreakCheck(void) {
+    if (![KyoTokSettings boolForKey:@"auto_streak"]) return;
+    NSUInteger gen = ++KyoTokAutoStreakGen;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (gen != KyoTokAutoStreakGen) return;
+        if (![KyoTokSettings boolForKey:@"auto_streak"]) return;
+        KyoTokRenewStreaksNow(NO);
+    });
+}
+
+%group StreakInfoHooks
+
+%hook KyoTokInboxCellStreakInfoService
+
+- (void)updateWithModel:(id)model {
+    %orig(model);
+    if (!model) return;
+    @try {
+        id convID = nil;
+        if ([model respondsToSelector:NSSelectorFromString(@"conversationID")]) {
+            convID = [model valueForKey:@"conversationID"];
+        }
+        id sceneObj = nil;
+        if ([model respondsToSelector:NSSelectorFromString(@"scene")]) {
+            sceneObj = [model valueForKey:@"scene"];
+        }
+        if ([convID isKindOfClass:[NSString class]] && [(NSString *)convID length] > 0) {
+            NSMutableDictionary<NSString *, NSNumber *> *map = KyoTokConversationScenes();
+            @synchronized(map) {
+                map[(NSString *)convID] = [sceneObj isKindOfClass:[NSNumber class]] ? sceneObj : @0;
+            }
+        }
+    } @catch (__unused NSException *ex) {}
+}
+
+%end
+
+%end
+
+%group FavStickerHooks
+
+%hook KyoTokIMStickerFavoriteDataManager
+
+- (void)setDataSource:(id)dataSource {
+    %orig(dataSource);
+    KyoTokWeakAdd(KyoTokFavStickerManagers(), self);
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    KyoTokCollectStickersFromObject(dataSource, nil, seen);
+}
+
+- (void)preloadFavoriteList {
+    KyoTokWeakAdd(KyoTokFavStickerManagers(), self);
+    %orig;
+}
+
+%end
+
+%end
+
+%group RecentStickerHooks
+
+%hook KyoTokRecentSentStickerProvider
+
+- (id)getRecentStickerList {
+    KyoTokWeakAdd(KyoTokRecentStickerProviders(), self);
+    id list = %orig;
+    if (list) {
+        NSMutableSet<NSString *> *seen = [NSMutableSet set];
+        KyoTokCollectStickersFromObject(list, nil, seen);
+    }
+    return list;
+}
+
+- (void)getRecentStickerListWithRefreshIfNeeded:(void (^)(id list))completion {
+    KyoTokWeakAdd(KyoTokRecentStickerProviders(), self);
+    void (^wrapped)(id) = ^(id list) {
+        if (list) {
+            NSMutableSet<NSString *> *seen = [NSMutableSet set];
+            KyoTokCollectStickersFromObject(list, nil, seen);
+        }
+        if (completion) completion(list);
+    };
+    %orig(wrapped);
+}
+
+%end
+
+%end
+
+%group MsgListVCHooks
+
+%hook KyoTokIMMessageListVC
+
+- (void)viewDidAppear:(BOOL)animated {
+    %orig(animated);
+    @try {
+        id conv = nil;
+        if ([self respondsToSelector:@selector(conversation)]) {
+            conv = [self conversation];
+        }
+        if (!conv && [self respondsToSelector:@selector(messageConversation)]) {
+            conv = [self messageConversation];
+        }
+        if (conv && [conv respondsToSelector:@selector(identifier)]) {
+            KyoTokWeakAdd(KyoTokActiveConversations(), conv);
+        }
+    } @catch (__unused NSException *ex) {}
+}
+
+%end
+
+%end
+
+%group ConvRegistryHooks
+
+%hook TIMOConversation
+
+- (void)setIdentifier:(NSString *)identifier {
+    %orig(identifier);
+    if (identifier.length > 0) {
+        KyoTokWeakAdd(KyoTokActiveConversations(), self);
+    }
+}
+
+- (void)applyAttributesFromModel:(id)model
+                        coreInfo:(id)coreInfo
+                        settings:(id)settings
+          skipLastMessageRefresh:(BOOL)skipLast
+          skipUnreadIndexRefresh:(BOOL)skipUnread
+       useCachedConversationInfo:(BOOL)useCached {
+    %orig(model, coreInfo, settings, skipLast, skipUnread, useCached);
+    KyoTokWeakAdd(KyoTokActiveConversations(), self);
+}
+
+%end
+
+%end
+
+#pragma mark - Auto-Like & Auto-Repost Own Posts (New + Existing)
+
+static BOOL KyoTokOwnBatchBusy = NO;
+static NSUInteger KyoTokOwnSweepGen = 0;
+
+static NSHashTable<id> *KyoTokOwnPostsDataManagers(void) {
+    static NSHashTable<id> *table;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        table = [NSHashTable weakObjectsHashTable];
+    });
+    return table;
+}
+
+static NSMutableSet<NSString *> *KyoTokAutoLikedIDs(void) {
+    static NSMutableSet<NSString *> *set;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        set = [NSMutableSet set];
+    });
+    return set;
+}
+
+static NSString * const KyoTokAutoRepostedDefaultsKey = @"KyoTok.autoRepostedIDs";
+
+static BOOL KyoTokHasAutoRepostedID(NSString *itemID) {
+    if (!itemID.length) return YES;
+    NSArray *arr = [NSUserDefaults.standardUserDefaults arrayForKey:KyoTokAutoRepostedDefaultsKey];
+    return [arr isKindOfClass:[NSArray class]] && [arr containsObject:itemID];
+}
+
+static void KyoTokMarkAutoRepostedID(NSString *itemID) {
+    if (!itemID.length) return;
+    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    NSMutableArray *arr = [[ud arrayForKey:KyoTokAutoRepostedDefaultsKey] mutableCopy] ?: [NSMutableArray array];
+    if (![arr containsObject:itemID]) {
+        [arr addObject:itemID];
+        if (arr.count > 400) {
+            [arr removeObjectsInRange:NSMakeRange(0, arr.count - 400)];
+        }
+        [ud setObject:arr forKey:KyoTokAutoRepostedDefaultsKey];
+    }
+}
+
+static BOOL KyoTokAwemeAlreadyRepostedByMe(NSString *itemID) {
+    if (!itemID.length) return YES;
+    if (KyoTokHasAutoRepostedID(itemID)) return YES;
+    Class upvoteCls = objc_getClass("TTKUpvoteDataController");
+    if (upvoteCls && [upvoteCls respondsToSelector:@selector(findCacheDataControllerWithAwemeId:)]) {
+        @try {
+            TTKUpvoteDataController *dc = [upvoteCls findCacheDataControllerWithAwemeId:itemID];
+            if (dc) {
+                if ([dc respondsToSelector:@selector(haveMyUpvote)] && [dc haveMyUpvote]) return YES;
+                if ([dc respondsToSelector:@selector(haveMyVideoRepost)] && [dc haveMyVideoRepost]) return YES;
+            }
+        } @catch (__unused NSException *ex) {}
+    }
+    return NO;
+}
+
+static BOOL KyoTokAttemptAutoRepost(AWEAwemeModel *aweme, NSString *itemID) {
+    if (KyoTokAwemeAlreadyRepostedByMe(itemID)) return NO;
+
+    Class pubCls = objc_getClass("TTKRepostPublisher");
+    if (pubCls && [pubCls respondsToSelector:@selector(shared)]) {
+        @try {
+            TTKRepostPublisher *pub = [pubCls shared];
+            if ([pub respondsToSelector:@selector(publishModelWithAwemeModel:)] &&
+                [pub respondsToSelector:@selector(publishWithModel:)]) {
+                id pm = [pub publishModelWithAwemeModel:aweme];
+                if (pm) {
+                    [pub publishWithModel:pm];
+                    KyoTokMarkAutoRepostedID(itemID);
+                    os_log(OS_LOG_DEFAULT, "KyoTok auto-repost via TTKRepostPublisher %{public}@", itemID);
+                    return YES;
+                }
+            }
+        } @catch (NSException *ex) {
+            os_log_error(OS_LOG_DEFAULT, "KyoTok auto-repost publisher failed: %{public}@", ex.reason ?: @"?");
+        }
+    }
+
+    Class upvoteCls = objc_getClass("TTKUpvoteDataController");
+    if (upvoteCls && [upvoteCls respondsToSelector:@selector(dataControllerWithAwemeId:)]) {
+        @try {
+            TTKUpvoteDataController *dc = [upvoteCls dataControllerWithAwemeId:itemID];
+            if (dc) {
+                if (([dc respondsToSelector:@selector(haveMyUpvote)] && [dc haveMyUpvote]) ||
+                    ([dc respondsToSelector:@selector(haveMyVideoRepost)] && [dc haveMyVideoRepost])) {
+                    KyoTokMarkAutoRepostedID(itemID);
+                    return NO;
+                }
+                if ([dc respondsToSelector:@selector(createMyUpvote)] &&
+                    [dc respondsToSelector:@selector(publishUpvoteWithModel:)]) {
+                    id model = [dc createMyUpvote];
+                    if (model) {
+                        [dc publishUpvoteWithModel:model];
+                        KyoTokMarkAutoRepostedID(itemID);
+                        os_log(OS_LOG_DEFAULT, "KyoTok auto-repost via TTKUpvoteDataController %{public}@", itemID);
+                        return YES;
+                    }
+                }
+            }
+        } @catch (NSException *ex) {
+            os_log_error(OS_LOG_DEFAULT, "KyoTok auto-repost upvoteDC failed: %{public}@", ex.reason ?: @"?");
+        }
+    }
+    return NO;
+}
+
+static BOOL KyoTokAttemptAutoLike(AWEAwemeModel *aweme, NSString *itemID) {
+    if (!aweme || !itemID.length) return NO;
+    if ([aweme respondsToSelector:@selector(userDigged)] && [aweme userDigged]) return NO;
+    NSMutableSet<NSString *> *liked = KyoTokAutoLikedIDs();
+    @synchronized(liked) {
+        if ([liked containsObject:itemID]) return NO;
+        if (liked.count > 400) [liked removeAllObjects];
+        [liked addObject:itemID];
+    }
+
+    NSString *originItemID = nil;
+    @try {
+        if ([aweme respondsToSelector:@selector(originItemId)]) originItemID = [aweme originItemId];
+    } @catch (__unused NSException *ex) {}
+    NSString *targetOriginID = (originItemID.length > 0) ? originItemID : itemID;
+
+    Class awemeMgrCls = objc_getClass("AWEAwemeManager");
+    if (!awemeMgrCls ||
+        ![awemeMgrCls respondsToSelector:@selector(interactAwemeItem:originItemWithID:action:adExtraData:referString:completion:)]) {
+        return NO;
+    }
+    @try {
+        [(id)awemeMgrCls interactAwemeItem:aweme
+                          originItemWithID:targetOriginID
+                                    action:1
+                               adExtraData:nil
+                               referString:@"personal_homepage"
+                                completion:^(id response, NSError *error) {
+            if (!error && [aweme respondsToSelector:@selector(setUserDigged:)]) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [aweme setUserDigged:YES];
+                });
+            }
+            os_log(OS_LOG_DEFAULT, "KyoTok auto-like own %{public}@ resp=%{public}@ err=%{public}@",
+                   itemID, response ? NSStringFromClass([response class]) : @"nil",
+                   error.localizedDescription ?: @"ok");
+        }];
+        return YES;
+    } @catch (NSException *ex) {
+        os_log_error(OS_LOG_DEFAULT, "KyoTok auto-like failed: %{public}@", ex.reason ?: @"?");
+        return NO;
+    }
+}
+
+static BOOL KyoTokIsRealPublishedAweme(id obj, NSString **outItemID) {
+    if (!obj || ![obj respondsToSelector:@selector(itemID)]) return NO;
+    NSString *itemID = nil;
+    @try {
+        itemID = [(AWEAwemeModel *)obj itemID];
+    } @catch (__unused NSException *ex) {
+        return NO;
+    }
+    if (![itemID isKindOfClass:[NSString class]] || itemID.length < 8) return NO;
+    // Skip local draft placeholders (non-numeric IDs).
+    unichar first = [itemID characterAtIndex:0];
+    if (first < '0' || first > '9') return NO;
+    if (outItemID) *outItemID = itemID;
+    return YES;
+}
+
+static void KyoTokRunOwnVideosBatch(NSArray<AWEAwemeModel *> *items,
+                                    NSUInteger index,
+                                    NSUInteger likedCount,
+                                    NSUInteger repostedCount,
+                                    BOOL doLike,
+                                    BOOL doRepost,
+                                    BOOL manual) {
+    if (index >= items.count) {
+        KyoTokOwnBatchBusy = NO;
+        if (likedCount > 0 && repostedCount > 0) {
+            [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Автолайк (%lu) и репост (%lu)",
+                                         (unsigned long)likedCount, (unsigned long)repostedCount]];
+        } else if (likedCount > 0) {
+            [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Автолайк: %lu видео", (unsigned long)likedCount]];
+        } else if (repostedCount > 0) {
+            [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Авторепост: %lu видео", (unsigned long)repostedCount]];
+        } else if (manual) {
+            [KyoTokGlassPanel showToast:@"Все загруженные видео уже обработаны"];
+        }
+        return;
+    }
+
+    AWEAwemeModel *aweme = items[index];
+    NSString *itemID = nil;
+    NSUInteger nextLiked = likedCount;
+    NSUInteger nextReposted = repostedCount;
+    BOOL acted = NO;
+    if (KyoTokIsRealPublishedAweme(aweme, &itemID)) {
+        if (doLike && KyoTokAttemptAutoLike(aweme, itemID)) {
+            nextLiked++;
+            acted = YES;
+        }
+        if (doRepost && KyoTokAttemptAutoRepost(aweme, itemID)) {
+            nextReposted++;
+            acted = YES;
+        }
+    }
+
+    if (index + 1 >= items.count) {
+        KyoTokRunOwnVideosBatch(items, index + 1, nextLiked, nextReposted, doLike, doRepost, manual);
+        return;
+    }
+    double delay = acted ? 0.85 : 0.05;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        KyoTokRunOwnVideosBatch(items, index + 1, nextLiked, nextReposted, doLike, doRepost, manual);
+    });
+}
+
+void KyoTokProcessOwnVideosNow(BOOL manual) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        BOOL doLike = [KyoTokSettings boolForKey:@"auto_like_own"];
+        BOOL doRepost = [KyoTokSettings boolForKey:@"auto_repost_own"];
+        if (!doLike && !doRepost) return;
+        if (KyoTokOwnBatchBusy) return;
+
+        NSMutableArray<AWEAwemeModel *> *targets = [NSMutableArray array];
+        NSMutableSet<NSString *> *seen = [NSMutableSet set];
+
+        for (id dm in KyoTokWeakAll(KyoTokOwnPostsDataManagers())) {
+            @try {
+                if ([dm respondsToSelector:@selector(isCurrentUser)] && ![(AWEUserPostsDataManager *)dm isCurrentUser]) {
+                    continue;
+                }
+                NSArray *lists[2] = {
+                    [dm respondsToSelector:@selector(dataSource)] ? [(AWEUserPostsDataManager *)dm dataSource] : nil,
+                    [dm respondsToSelector:@selector(normalDataSource)] ? [(AWEUserPostsDataManager *)dm normalDataSource] : nil,
+                };
+                for (int i = 0; i < 2; i++) {
+                    if (![lists[i] isKindOfClass:[NSArray class]]) continue;
+                    for (id obj in lists[i]) {
+                        NSString *itemID = nil;
+                        if (!KyoTokIsRealPublishedAweme(obj, &itemID)) continue;
+                        if ([seen containsObject:itemID]) continue;
+                        AWEAwemeModel *aweme = (AWEAwemeModel *)obj;
+                        BOOL needLike = doLike &&
+                            (![aweme respondsToSelector:@selector(userDigged)] || ![aweme userDigged]) &&
+                            ![KyoTokAutoLikedIDs() containsObject:itemID];
+                        BOOL needRepost = doRepost && !KyoTokAwemeAlreadyRepostedByMe(itemID);
+                        if (needLike || needRepost) {
+                            [seen addObject:itemID];
+                            [targets addObject:aweme];
+                        }
+                    }
+                }
+            } @catch (__unused NSException *ex) {}
+        }
+
+        os_log(OS_LOG_DEFAULT, "KyoTok own-videos sweep targets=%lu (like=%d repost=%d)",
+               (unsigned long)targets.count, doLike, doRepost);
+
+        if (targets.count == 0) {
+            if (manual) [KyoTokGlassPanel showToast:@"Открой свой профиль для загрузки видео"];
+            return;
+        }
+
+        KyoTokOwnBatchBusy = YES;
+        KyoTokRunOwnVideosBatch([targets copy], 0, 0, 0, doLike, doRepost, manual);
+    });
+}
+
+static void KyoTokScheduleOwnVideosSweep(void) {
+    if (![KyoTokSettings boolForKey:@"auto_like_own"] && ![KyoTokSettings boolForKey:@"auto_repost_own"]) return;
+    NSUInteger gen = ++KyoTokOwnSweepGen;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.4 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (gen != KyoTokOwnSweepGen) return;
+        KyoTokProcessOwnVideosNow(NO);
+    });
+}
+
+static void KyoTokHandleOwnPublishedAweme(AWEAwemeModel *aweme, const char *sourceTag) {
+    NSString *itemID = nil;
+    if (!KyoTokIsRealPublishedAweme(aweme, &itemID)) return;
+    BOOL doLike = [KyoTokSettings boolForKey:@"auto_like_own"];
+    BOOL doRepost = [KyoTokSettings boolForKey:@"auto_repost_own"];
+    if (!doLike && !doRepost) return;
+
+    os_log(OS_LOG_DEFAULT, "KyoTok publish detected via %{public}s itemID=%{public}@", sourceTag, itemID);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        BOOL didLike = doLike ? KyoTokAttemptAutoLike(aweme, itemID) : NO;
+        BOOL didRepost = doRepost ? KyoTokAttemptAutoRepost(aweme, itemID) : NO;
+        if (doRepost && !didRepost && !KyoTokAwemeAlreadyRepostedByMe(itemID)) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                if (KyoTokAttemptAutoRepost(aweme, itemID)) {
+                    [KyoTokGlassPanel showToast:@"Авторепост опубликован"];
+                }
+            });
+        }
+        if (didLike && didRepost) {
+            [KyoTokGlassPanel showToast:@"Автолайк и авторепост выполнены"];
+        } else if (didLike) {
+            [KyoTokGlassPanel showToast:@"Автолайк поставлен"];
+        } else if (didRepost) {
+            [KyoTokGlassPanel showToast:@"Авторепост опубликован"];
+        }
+    });
+}
+
+%group OwnPostsHooks
+
+%hook AWEUserPostsDataManager
+
+- (void)setDataSource:(id)dataSource {
+    %orig(dataSource);
+    if ([self respondsToSelector:@selector(isCurrentUser)] && [self isCurrentUser]) {
+        KyoTokWeakAdd(KyoTokOwnPostsDataManagers(), self);
+        KyoTokScheduleOwnVideosSweep();
+    }
+}
+
+- (void)dataSourceAddNewPosts:(id)posts {
+    %orig(posts);
+    if ([self respondsToSelector:@selector(isCurrentUser)] && [self isCurrentUser]) {
+        KyoTokWeakAdd(KyoTokOwnPostsDataManagers(), self);
+        KyoTokScheduleOwnVideosSweep();
+    }
+}
+
+- (void)addNewPosts:(id)posts toDataSource:(id)dataSource {
+    %orig(posts, dataSource);
+    if ([self respondsToSelector:@selector(isCurrentUser)] && [self isCurrentUser]) {
+        KyoTokWeakAdd(KyoTokOwnPostsDataManagers(), self);
+        KyoTokScheduleOwnVideosSweep();
+    }
+}
+
+%end
+
+%end
+
+%group ProfilePublishHooks
+
+%hook TTKProfileHomeViewController
+
+- (void)publishSession:(id)session didFinishCreateAweme:(id)aweme {
+    %orig(session, aweme);
+    if (aweme) KyoTokHandleOwnPublishedAweme((AWEAwemeModel *)aweme, "TTKProfileHomeVC.didFinishCreateAweme");
+}
+
+%end
+
+%end
+
+%group PublishFinishedHooks
+
+%hook AWEPublishFinishedStage
+
+- (void)executeTask {
+    AWEAwemeModel *aweme = nil;
+    @try {
+        if ([self respondsToSelector:@selector(createAwemeResponse)]) {
+            AWECreateAwemeResponse *resp = [self createAwemeResponse];
+            if ([resp respondsToSelector:@selector(aweme)]) aweme = [resp aweme];
+        }
+    } @catch (__unused NSException *ex) {}
+    %orig;
+    if (aweme) KyoTokHandleOwnPublishedAweme(aweme, "AWEPublishFinishedStage");
+}
+
+%end
+
+%end
+
+%group PublishFinalHooks
+
+%hook AWEPublishFinalStage
+
+- (void)executeTask {
+    AWEAwemeModel *aweme = nil;
+    @try {
+        if ([self respondsToSelector:@selector(createAwemeResponse)]) {
+            AWECreateAwemeResponse *resp = [self createAwemeResponse];
+            if ([resp respondsToSelector:@selector(aweme)]) aweme = [resp aweme];
+        }
+    } @catch (__unused NSException *ex) {}
+    %orig;
+    if (aweme) KyoTokHandleOwnPublishedAweme(aweme, "AWEPublishFinalStage");
+}
+
+%end
+
+%end
+
+%group PublishServiceHooks
+
+%hook AWEPublishService
+
+- (void)task:(id)task didEndWithResult:(NSInteger)result error:(NSError *)error {
+    %orig(task, result, error);
+    if (error || !task) return;
+    AWEAwemeModel *aweme = nil;
+    @try {
+        if ([task respondsToSelector:@selector(aweme)]) aweme = [(AWEPublishBaseTask *)task aweme];
+    } @catch (__unused NSException *ex) {}
+    if (aweme) KyoTokHandleOwnPublishedAweme(aweme, "AWEPublishService.didEnd");
+}
+
+- (void)task:(id)task didWholeEndWithResult:(NSInteger)result error:(NSError *)error {
+    %orig(task, result, error);
+    if (error || !task) return;
+    AWEAwemeModel *aweme = nil;
+    @try {
+        if ([task respondsToSelector:@selector(aweme)]) aweme = [(AWEPublishBaseTask *)task aweme];
+    } @catch (__unused NSException *ex) {}
+    if (aweme) KyoTokHandleOwnPublishedAweme(aweme, "AWEPublishService.didWholeEnd");
+}
+
+%end
+
+%end
 
 
 void KyoTokInitSocialHooks(void) {
@@ -817,4 +2243,39 @@ void KyoTokInitSocialHooks(void) {
           TUXNumberFormatter = objc_getClass("_TtC8TUXSwift18TUXNumberFormatter"),
           TUXPartialCapabilityProvider = objc_getClass("_TtC14TUXIntegration28TUXPartialCapabilityProvider"),
           TTKSearchNumberFormatter = objc_getClass("_TtC16TikTokSearchImpl24TTKSearchNumberFormatter"));
+
+    Class streakInfoCls = objc_getClass("_TtC17TikTokIMImplSwift26InboxCellStreakInfoService");
+    if (streakInfoCls) {
+        %init(StreakInfoHooks, KyoTokInboxCellStreakInfoService = streakInfoCls);
+    }
+    Class favMgrCls = objc_getClass("_TtC15TikTokIMSticker28IMStickerFavoriteDataManager");
+    if (favMgrCls) {
+        %init(FavStickerHooks, KyoTokIMStickerFavoriteDataManager = favMgrCls);
+    }
+    Class recentProvCls = objc_getClass("_TtC17TikTokIMImplSwift32StickersRecentSentProviderIMImpl");
+    if (recentProvCls) {
+        %init(RecentStickerHooks, KyoTokRecentSentStickerProvider = recentProvCls);
+    }
+    Class msgListVCCls = objc_getClass("AWEIMMessageListViewController");
+    if (msgListVCCls) {
+        %init(MsgListVCHooks, KyoTokIMMessageListVC = msgListVCCls);
+    }
+    if (objc_getClass("TIMOConversation")) {
+        %init(ConvRegistryHooks);
+    }
+    if (objc_getClass("AWEUserPostsDataManager")) {
+        %init(OwnPostsHooks);
+    }
+    if (objc_getClass("TTKProfileHomeViewController")) {
+        %init(ProfilePublishHooks);
+    }
+    if (objc_getClass("AWEPublishFinishedStage")) {
+        %init(PublishFinishedHooks);
+    }
+    if (objc_getClass("AWEPublishFinalStage")) {
+        %init(PublishFinalHooks);
+    }
+    if (objc_getClass("AWEPublishService")) {
+        %init(PublishServiceHooks);
+    }
 }

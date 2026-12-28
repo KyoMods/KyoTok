@@ -28,7 +28,8 @@ id KyoTokLiquidSuiteOverrideForABKey(NSString *key) {
     }
 
     // Repost suite flags.
-    if ([key isEqualToString:@"enable_self_repost"] && [KyoTokSettings boolForKey:@"own_repost"]) {
+    if ([key isEqualToString:@"enable_self_repost"] &&
+        ([KyoTokSettings boolForKey:@"own_repost"] || [KyoTokSettings boolForKey:@"auto_repost_own"])) {
         return @1;
     }
     if ([key isEqualToString:@"tt_repost_add_text"] && [KyoTokSettings boolForKey:@"repost_add_text"]) {

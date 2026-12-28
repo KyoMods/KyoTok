@@ -88,6 +88,15 @@ extern const NSUInteger KyoTokMaxQuickSettings;
            previewFileName:(NSString *)previewFileName;
 @end
 
+@interface KyoTokProfileEffectOption : NSObject
+@property (nonatomic, copy, readonly) NSString *identifier;
+@property (nonatomic, copy, readonly) NSString *name;
+@property (nonatomic, copy, readonly) NSString *symbol;
++ (instancetype)effectWithID:(NSString *)identifier
+                        name:(NSString *)name
+                      symbol:(NSString *)symbol;
+@end
+
 extern CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) CF_RETURNS_RETAINED;
 
 @interface KyoTokSettings : NSObject
@@ -161,6 +170,29 @@ extern CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) CF_
 + (NSString *)selectedAppIconID;
 + (void)setSelectedAppIconID:(NSString *)identifier;
 + (KyoTokAppIconOption *)activeAppIconOption;
+
++ (NSArray<KyoTokProfileEffectOption *> *)allProfileEffects;
++ (KyoTokProfileEffectOption *)profileEffectForID:(NSString *)identifier;
++ (NSString *)selectedProfileEffectID;
++ (void)setSelectedProfileEffectID:(NSString *)identifier;
++ (KyoTokProfileEffectOption *)activeProfileEffectOption;
+
+// Auto-streak renewal settings (default fire emoji or user-selected TikTok sticker).
++ (NSString *)streakMode;                 // @"emoji" (default) or @"sticker"
++ (void)setStreakMode:(NSString *)mode;
++ (NSString *)streakEmoji;                // @"🔥" (default) or custom text/emoji
++ (void)setStreakEmoji:(NSString *)emoji;
++ (NSString *)streakStickerID;
++ (void)setStreakStickerID:(NSString *)stickerID;
++ (NSString *)streakStickerName;
++ (void)setStreakStickerName:(NSString *)name;
++ (NSString *)streakStickerURL;
++ (void)setStreakStickerURL:(NSString *)urlString;
++ (NSString *)streakSummary;
++ (BOOL)hasSentStreakTodayForConversationID:(NSString *)conversationID;
++ (void)markStreakSentForConversationID:(NSString *)conversationID;
++ (NSUInteger)streakSentTodayCount;
++ (void)clearStreakSentHistory;
 
 + (BOOL)hasSavedPetPosition;
 + (void)getSavedPetPositionX:(double *)outX y:(double *)outY;

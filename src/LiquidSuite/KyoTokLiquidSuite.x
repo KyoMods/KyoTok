@@ -29,7 +29,7 @@
 %group RepostSelfABHooks
 %hook TTKCIShareABExposeRepostButton
 + (BOOL)enableSelfRepost {
-    if ([KyoTokSettings boolForKey:@"own_repost"]) return YES;
+    if ([KyoTokSettings boolForKey:@"own_repost"] || [KyoTokSettings boolForKey:@"auto_repost_own"]) return YES;
     return %orig;
 }
 %end
@@ -82,7 +82,8 @@ static NSString *KyoTokCurrentUserUID(void) {
 %hook TTKUpvoteConfigImpl
 - (BOOL)canCreateRepostWithAvailabilityCheckerModel:(id)model {
     BOOL origAllowed = %orig(model);
-    if (origAllowed || ![KyoTokSettings boolForKey:@"own_repost"]) return origAllowed;
+    BOOL selfRepostEnabled = [KyoTokSettings boolForKey:@"own_repost"] || [KyoTokSettings boolForKey:@"auto_repost_own"];
+    if (origAllowed || !selfRepostEnabled) return origAllowed;
     id aweme = KyoTokSafeValue(model, @"awemeModel");
     id author = KyoTokSafeValue(aweme, @"author");
     id authorUID = KyoTokSafeValue(author, @"userID") ?: KyoTokSafeValue(author, @"uid");

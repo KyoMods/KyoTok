@@ -2,6 +2,7 @@
 #import "KyoTokLiquidSuitePrivate.h"
 
 static const void *KyoTokDrawerFooterKey = &KyoTokDrawerFooterKey;
+static const void *KyoTokDrawerNativeRowKey = &KyoTokDrawerNativeRowKey;
 static const void *KyoTokDrawerOwnerVCKey = &KyoTokDrawerOwnerVCKey;
 static const void *KyoTokDrawerMirrorLabelKey = &KyoTokDrawerMirrorLabelKey;
 static const void *KyoTokDrawerMirrorIconKey = &KyoTokDrawerMirrorIconKey;
@@ -771,6 +772,154 @@ static void KyoTokStyleDrawerRowView(UIView *rowRoot, BOOL light) {
     }];
 }
 
+@interface KyoTokNativeDrawerRow : UIControl
+@property (nonatomic, weak) UIViewController *ownerVC;
+@property (nonatomic, strong) UIView *separatorLine;
+@property (nonatomic, strong) UIImageView *iconView;
+@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UIImageView *chevronView;
+- (void)applyThemeLight:(BOOL)light;
+@end
+
+@implementation KyoTokNativeDrawerRow
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    self.backgroundColor = [UIColor clearColor];
+    self.accessibilityLabel = @"KyoTok";
+    self.accessibilityTraits = UIAccessibilityTraitButton;
+    objc_setAssociatedObject(self, KyoTokSuiteIsGlassTagKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+    _separatorLine = [[UIView alloc] initWithFrame:CGRectZero];
+    _separatorLine.userInteractionEnabled = NO;
+    [self addSubview:_separatorLine];
+
+    UIImageSymbolConfiguration *iconCfg =
+        [UIImageSymbolConfiguration configurationWithPointSize:18.5 weight:UIImageSymbolWeightRegular];
+    _iconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"slider.horizontal.3"
+                                                           withConfiguration:iconCfg]];
+    _iconView.contentMode = UIViewContentModeScaleAspectFit;
+    _iconView.userInteractionEnabled = NO;
+    [self addSubview:_iconView];
+
+    _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _titleLabel.text = @"KyoTok";
+    _titleLabel.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightSemibold];
+    _titleLabel.userInteractionEnabled = NO;
+    [self addSubview:_titleLabel];
+
+    UIImageSymbolConfiguration *chevCfg =
+        [UIImageSymbolConfiguration configurationWithPointSize:12.5 weight:UIImageSymbolWeightSemibold];
+    _chevronView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"
+                                                              withConfiguration:chevCfg]];
+    _chevronView.contentMode = UIViewContentModeScaleAspectFit;
+    _chevronView.userInteractionEnabled = NO;
+    [self addSubview:_chevronView];
+
+    [self addTarget:self action:@selector(handleTap) forControlEvents:UIControlEventTouchUpInside];
+    [self applyThemeLight:NO];
+    return self;
+}
+
+- (void)applyThemeLight:(BOOL)light {
+    self.separatorLine.backgroundColor = light
+        ? [UIColor colorWithWhite:0.0 alpha:0.09]
+        : [UIColor colorWithWhite:1.0 alpha:0.10];
+    self.iconView.tintColor = light
+        ? [UIColor colorWithWhite:0.08 alpha:0.90]
+        : [UIColor colorWithWhite:1.0 alpha:0.92];
+    self.titleLabel.textColor = light
+        ? [UIColor colorWithWhite:0.08 alpha:0.94]
+        : [UIColor colorWithWhite:1.0 alpha:0.94];
+    self.chevronView.tintColor = light
+        ? [UIColor colorWithWhite:0.0 alpha:0.32]
+        : [UIColor colorWithWhite:1.0 alpha:0.36];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = CGRectGetWidth(self.bounds);
+    CGFloat h = CGRectGetHeight(self.bounds);
+    CGFloat hairline = 1.0 / MAX(UIScreen.mainScreen.scale, 1.0);
+    self.separatorLine.frame = CGRectMake(20.0, 0.0, MAX(0.0, w - 40.0), hairline);
+    self.iconView.frame = CGRectMake(20.0, floor((h - 22.0) * 0.5), 22.0, 22.0);
+    self.chevronView.frame = CGRectMake(w - 20.0 - 10.0, floor((h - 14.0) * 0.5), 10.0, 14.0);
+    self.titleLabel.frame = CGRectMake(56.0, 0.0, MAX(0.0, w - 56.0 - 40.0), h);
+}
+
+- (void)setHighlighted:(BOOL)highlighted {
+    [super setHighlighted:highlighted];
+    BOOL light = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleLight);
+    self.backgroundColor = highlighted
+        ? (light ? [UIColor colorWithWhite:0.0 alpha:0.05] : [UIColor colorWithWhite:1.0 alpha:0.07])
+        : [UIColor clearColor];
+}
+
+- (void)handleTap {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [h impactOccurred];
+    UIViewController *vc = self.ownerVC;
+    if (vc && vc.presentingViewController) {
+        [vc dismissViewControllerAnimated:YES completion:^{
+            [KyoTokGlassPanel present];
+        }];
+    } else {
+        [KyoTokGlassPanel present];
+    }
+}
+
+@end
+
+static void KyoTokRemoveNativeDrawerKyoTokRow(UIView *drawer) {
+    if (!drawer) return;
+    KyoTokNativeDrawerRow *row = objc_getAssociatedObject(drawer, KyoTokDrawerNativeRowKey);
+    if (row) {
+        [row removeFromSuperview];
+        objc_setAssociatedObject(drawer, KyoTokDrawerNativeRowKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+static void KyoTokUpdateNativeDrawerKyoTokRow(UIView *drawer, UIViewController *ownerVC) {
+    if (![drawer isKindOfClass:[UIView class]] || !drawer.window) return;
+    if ([KyoTokSettings isLiquidSuiteEnabledForKey:@"lg_side_drawer"]) {
+        KyoTokRemoveNativeDrawerKyoTokRow(drawer);
+        return;
+    }
+
+    CGFloat w = CGRectGetWidth(drawer.bounds);
+    CGFloat h = CGRectGetHeight(drawer.bounds);
+    if (w < 160.0 || h < 280.0) return;
+
+    KyoTokNativeDrawerRow *row = objc_getAssociatedObject(drawer, KyoTokDrawerNativeRowKey);
+    if (!row) {
+        row = [[KyoTokNativeDrawerRow alloc] initWithFrame:CGRectZero];
+        objc_setAssociatedObject(drawer, KyoTokDrawerNativeRowKey, row, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    KyoTokDrawerWeakVCBox *vcBox = objc_getAssociatedObject(drawer, KyoTokDrawerOwnerVCKey);
+    row.ownerVC = ownerVC ?: vcBox.vc;
+
+    BOOL light = (drawer.traitCollection.userInterfaceStyle == UIUserInterfaceStyleLight);
+    [row applyThemeLight:light];
+
+    // Anchor cleanly at the bottom of the native TikTok side drawer (above safe area).
+    CGFloat rowH = 52.0;
+    CGFloat safeBottom = MAX(drawer.safeAreaInsets.bottom, drawer.window ? drawer.window.safeAreaInsets.bottom : 0.0);
+    CGFloat rowY = h - safeBottom - 16.0 - rowH;
+    CGRect targetFrame = CGRectMake(0.0, floor(rowY), w, rowH);
+
+    if (row.superview != drawer) {
+        [drawer addSubview:row];
+    }
+    if (!CGRectEqualToRect(row.frame, targetFrame)) {
+        row.frame = targetFrame;
+    }
+    row.hidden = NO;
+    if (drawer.subviews.lastObject != row) {
+        [drawer bringSubviewToFront:row];
+    }
+}
+
 void KyoTokApplyChatGPTSideDrawer(UIView *drawer, UIViewController *ownerVC) {
     if (KyoTokApplyingDrawer || ![drawer isKindOfClass:[UIView class]]) return;
     KyoTokApplyingDrawer = YES;
@@ -845,8 +994,11 @@ void KyoTokApplyChatGPTSideDrawer(UIView *drawer, UIViewController *ownerVC) {
                 KyoTokResetDrawerRowView(target);
             }
         }
+        KyoTokUpdateNativeDrawerKyoTokRow(outerDrawer, ownerVC);
         return;
     }
+
+    KyoTokRemoveNativeDrawerKyoTokRow(outerDrawer);
 
     CGFloat w = CGRectGetWidth(outerDrawer.bounds);
     CGFloat h = CGRectGetHeight(outerDrawer.bounds);
@@ -1129,7 +1281,7 @@ UIView *KyoTokFindSideDrawerPanel(UIView *root, CGSize winSize) {
 
 void KyoTokScanWindowForSideDrawer(UIWindow *window) {
     if (!window) return;
-    if (![KyoTokSettings isLiquidSuiteEnabledForKey:@"lg_side_drawer"]) return;
+    BOOL glassDrawer = [KyoTokSettings isLiquidSuiteEnabledForKey:@"lg_side_drawer"];
     CGSize winSize = window.bounds.size;
     for (UIView *topSub in [window.subviews reverseObjectEnumerator]) {
         if ([NSStringFromClass([topSub class]) containsString:@"KyoTok"]) continue;
@@ -1143,7 +1295,11 @@ void KyoTokScanWindowForSideDrawer(UIWindow *window) {
                        clsName, NSStringFromClass([topSub class]),
                        NSStringFromCGRect([drawer convertRect:drawer.bounds toView:window]));
             }
-            KyoTokApplyChatGPTSideDrawer(drawer, nil);
+            if (glassDrawer) {
+                KyoTokApplyChatGPTSideDrawer(drawer, nil);
+            } else {
+                KyoTokUpdateNativeDrawerKyoTokRow(drawer, nil);
+            }
             return;
         }
     }
@@ -1160,7 +1316,7 @@ void KyoTokScanWindowForSideDrawer(UIWindow *window) {
 
 void KyoTokInspectPotentialDrawerVC(UIViewController *vc, UIWindow *window) {
     if (!vc || !vc.isViewLoaded || !window) return;
-    if (![KyoTokSettings isLiquidSuiteEnabledForKey:@"lg_side_drawer"]) return;
+    BOOL glassDrawer = [KyoTokSettings isLiquidSuiteEnabledForKey:@"lg_side_drawer"];
     UIView *drawer = KyoTokFindSideDrawerPanel(vc.view, window.bounds.size);
     if (!drawer && KyoTokViewContainsAnyText(vc.view, KyoTokSideDrawerKeywords(), 160)) {
         for (UIView *topSub in [window.subviews reverseObjectEnumerator]) {
@@ -1175,7 +1331,11 @@ void KyoTokInspectPotentialDrawerVC(UIViewController *vc, UIWindow *window) {
         KyoTokDrawerWeakVCBox *vcBox = [KyoTokDrawerWeakVCBox new];
         vcBox.vc = vc;
         objc_setAssociatedObject(drawer, KyoTokDrawerOwnerVCKey, vcBox, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        KyoTokApplyChatGPTSideDrawer(drawer, vc);
+        if (glassDrawer) {
+            KyoTokApplyChatGPTSideDrawer(drawer, vc);
+        } else {
+            KyoTokUpdateNativeDrawerKyoTokRow(drawer, vc);
+        }
     }
 }
 
@@ -1477,8 +1637,16 @@ static void KyoTokStyleEnclosingDrawerCell(UIView *view) {
 }
 - (void)didMoveToWindow {
     %orig;
-    if (![KyoTokSettings isLiquidSuiteEnabledForKey:@"lg_side_drawer"]) return;
     UIView *view = (UIView *)self;
+    BOOL glassDrawer = [KyoTokSettings isLiquidSuiteEnabledForKey:@"lg_side_drawer"];
+    if (!glassDrawer) {
+        if (view.window &&
+            CGRectGetWidth(view.bounds) >= 180.0 && CGRectGetHeight(view.bounds) >= 400.0 &&
+            KyoTokViewContainsAnyText(view, KyoTokSideDrawerKeywords(), 140)) {
+            KyoTokUpdateNativeDrawerKyoTokRow(view, nil);
+        }
+        return;
+    }
     if (view.window) {
         UIView *bridge = objc_getAssociatedObject(view, KyoTokDrawerBridgeKey);
         if (bridge) {
@@ -1507,8 +1675,16 @@ static void KyoTokStyleEnclosingDrawerCell(UIView *view) {
 }
 - (void)layoutSubviews {
     %orig;
-    if (![KyoTokSettings isLiquidSuiteEnabledForKey:@"lg_side_drawer"]) return;
     UIView *view = (UIView *)self;
+    BOOL glassDrawer = [KyoTokSettings isLiquidSuiteEnabledForKey:@"lg_side_drawer"];
+    if (!glassDrawer) {
+        if (view.window &&
+            CGRectGetWidth(view.bounds) >= 180.0 && CGRectGetHeight(view.bounds) >= 400.0 &&
+            KyoTokViewContainsAnyText(view, KyoTokSideDrawerKeywords(), 140)) {
+            KyoTokUpdateNativeDrawerKyoTokRow(view, nil);
+        }
+        return;
+    }
     if (objc_getAssociatedObject(view, KyoTokDrawerSlidingHostKey) != nil ||
         (CGRectGetWidth(view.bounds) >= 180.0 && CGRectGetHeight(view.bounds) >= 400.0 &&
          KyoTokViewContainsAnyText(view, KyoTokSideDrawerKeywords(), 140))) {

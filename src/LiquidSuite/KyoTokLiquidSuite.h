@@ -11,3 +11,4 @@ FOUNDATION_EXTERN void KyoTokTriggerFeedButtonState(UIView *button, BOOL active,
 FOUNDATION_EXTERN void KyoTokNotifyFeedRailInteraction(void);
 FOUNDATION_EXTERN void KyoTokInspectPotentialDrawerVC(UIViewController *vc, UIWindow *window);
 FOUNDATION_EXTERN void KyoTokScanWindowForSideDrawer(UIWindow *window);
+FOUNDATION_EXTERN id KyoTokReadObjectIvar(id obj, const char *name);
