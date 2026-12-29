@@ -7,7 +7,7 @@
 @implementation KyoTokFloatingToggle
 
 - (instancetype)init {
-    self = [super initWithSymbol:@"slider.horizontal.3" pointSize:16.5 label:@"Открыть KyoTok"];
+    self = [super initWithSymbol:@"slider.horizontal.3" pointSize:16.5 label:KyoTokL(@"Открыть KyoTok", @"Open KyoTok")];
     if (!self) return nil;
     [self addTarget:self action:@selector(openPanel) forControlEvents:UIControlEventTouchUpInside];
     return self;
@@ -245,6 +245,19 @@ static NSUInteger KyoTokToastGeneration = 0;
     if (KyoTokPendingPresent) {
         KyoTokPendingPresent = NO;
         [panel setVisible:YES animated:YES];
+    } else if (![KyoTokSettings hasCompletedOnboarding]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (![KyoTokSettings hasCompletedOnboarding] && KyoTokSharedOverlayWindow) {
+                UIView *hostView = KyoTokSharedOverlayWindow.rootViewController.view;
+                if (hostView) {
+                    [KyoTokOnboardingView presentInView:hostView onComplete:^{
+                        KyoTokGlassPanel *p = [self installedPanel];
+                        [p rebuildContent];
+                    }];
+                }
+            }
+        });
     }
     os_log(OS_LOG_DEFAULT, "KyoTok panel installed");
 }
@@ -499,12 +512,12 @@ static NSUInteger KyoTokToastGeneration = 0;
 }
 
 - (void)buildTopBarButtons {
-    self.closeButton = [[KyoTokGlassCircleButton alloc] initWithSymbol:@"xmark" pointSize:15.0 label:@"Закрыть"];
+    self.closeButton = [[KyoTokGlassCircleButton alloc] initWithSymbol:@"xmark" pointSize:15.0 label:KyoTokL(@"Закрыть", @"Close")];
     self.closeButton.translatesAutoresizingMaskIntoConstraints = NO;
     [self.closeButton addTarget:self action:@selector(handleCloseTap) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:self.closeButton];
 
-    self.addButton = [[KyoTokGlassCircleButton alloc] initWithSymbol:@"plus" pointSize:16.0 label:@"Быстрые настройки"];
+    self.addButton = [[KyoTokGlassCircleButton alloc] initWithSymbol:@"plus" pointSize:16.0 label:KyoTokL(@"Быстрые настройки", @"Quick Settings")];
     self.addButton.translatesAutoresizingMaskIntoConstraints = NO;
     [self.addButton addTarget:self action:@selector(openQuickPicker) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:self.addButton];
@@ -550,7 +563,7 @@ static NSUInteger KyoTokToastGeneration = 0;
     BOOL reduced = KyoTokReduceMotion();
     [self.closeButton setSymbol:(inSection ? @"chevron.left" : @"xmark")
                       pointSize:(inSection ? 16.0 : 15.0)
-                          label:(inSection ? @"Назад" : @"Закрыть")
+                          label:(inSection ? KyoTokL(@"Назад", @"Back") : KyoTokL(@"Закрыть", @"Close"))
                        animated:animated];
     if (inSection) {
         if (animated) {
@@ -786,7 +799,7 @@ static NSUInteger KyoTokToastGeneration = 0;
 
 - (void)handleTabGlassRadiusChanged:(UISlider *)sender {
     double val = (sender.value <= 15.5f) ? 0.0 : round(sender.value);
-    self.radiusValueLabel.text = (val <= 0.5) ? @"Авто" : [NSString stringWithFormat:@"%.0f pt", val];
+    self.radiusValueLabel.text = (val <= 0.5) ? KyoTokL(@"Авто", @"Auto") : [NSString stringWithFormat:@"%.0f pt", val];
     [KyoTokSettings setTabGlassRadius:val];
 }
 
@@ -826,7 +839,7 @@ static NSUInteger KyoTokToastGeneration = 0;
     UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
     [h impactOccurred];
     [KyoTokSettings resetTabGlassSettings];
-    [KyoTokGlassPanel showToast:@"Стиль дока сброшен"];
+    [KyoTokGlassPanel showToast:KyoTokL(@"Стиль дока сброшен", @"Dock style reset")];
 }
 
 
@@ -909,7 +922,7 @@ static NSUInteger KyoTokToastGeneration = 0;
     UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
     [haptic impactOccurred];
     [KyoTokSettings setSelectedAvatarShapeID:chosen.identifier];
-    [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Аватарки: %@", chosen.name]];
+    [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Аватарки: %@", @"Avatars: %@"), chosen.name]];
     os_log(OS_LOG_DEFAULT, "KyoTok avatar shape = %{public}@", chosen.identifier);
 }
 
@@ -922,7 +935,7 @@ static NSUInteger KyoTokToastGeneration = 0;
     if (!app.supportsAlternateIcons) {
         UINotificationFeedbackGenerator *err = [[UINotificationFeedbackGenerator alloc] init];
         [err notificationOccurred:UINotificationFeedbackTypeError];
-        [KyoTokGlassPanel showToast:@"Смена иконки недоступна"];
+        [KyoTokGlassPanel showToast:KyoTokL(@"Смена иконки недоступна", @"Alternate icons unavailable")];
         return;
     }
 
@@ -946,13 +959,13 @@ static NSUInteger KyoTokToastGeneration = 0;
                 [fb notificationOccurred:UINotificationFeedbackTypeError];
                 os_log_error(OS_LOG_DEFAULT, "KyoTok setAlternateIconName(%{public}@) failed: %{public}@",
                              chosen.bundleIconName ?: @"primary", error.localizedDescription);
-                [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Ошибка: %@", error.localizedDescription]];
+                [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Ошибка: %@", @"Error: %@"), error.localizedDescription]];
                 return;
             }
             UINotificationFeedbackGenerator *fb = [[UINotificationFeedbackGenerator alloc] init];
             [fb notificationOccurred:UINotificationFeedbackTypeSuccess];
             [KyoTokSettings setSelectedAppIconID:chosen.identifier];
-            [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Иконка: %@", chosen.name]];
+            [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Иконка: %@", @"Icon: %@"), chosen.name]];
             os_log(OS_LOG_DEFAULT, "KyoTok app icon = %{public}@ (system=%{public}@)",
                    chosen.identifier, UIApplication.sharedApplication.alternateIconName ?: @"primary");
         });
@@ -969,7 +982,7 @@ static NSUInteger KyoTokToastGeneration = 0;
         [KyoTokSettings setBool:YES forKey:@"pet_enabled"];
     }
     [KyoTokSettings setSelectedPetID:chosen.identifier];
-    [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Питомец: %@", chosen.name]];
+    [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Питомец: %@", @"Pet: %@"), chosen.name]];
     os_log(OS_LOG_DEFAULT, "KyoTok pet = %{public}@", chosen.identifier);
 }
 
@@ -983,6 +996,30 @@ static NSUInteger KyoTokToastGeneration = 0;
     os_log(OS_LOG_DEFAULT, "KyoTok accent = %{public}@", chosen.identifier);
 }
 
+- (void)handleLanguageSegmentTap:(UIButton *)sender {
+    NSString *target = (sender.tag == 1) ? @"ru" : @"en";
+    if ([[KyoTokSettings languageCode] isEqualToString:target]) return;
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic impactOccurred];
+    [KyoTokSettings setLanguageCode:target];
+    [self rebuildContent];
+    [KyoTokGlassPanel showToast:KyoTokL(@"Язык: Русский", @"Language: English")];
+}
+
+- (void)handleShowOnboardingTap {
+    if (!KyoTokSharedOverlayWindow) return;
+    UIView *hostView = KyoTokSharedOverlayWindow.rootViewController.view;
+    if (!hostView) return;
+    [self setVisible:NO animated:YES];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.24 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [KyoTokOnboardingView presentInView:hostView onComplete:^{
+            KyoTokGlassPanel *p = [KyoTokGlassPanel installedPanel];
+            [p rebuildContent];
+        }];
+    });
+}
+
 - (void)handleResetTap {
     UIViewController *presenter = self.window.rootViewController;
     if (!presenter) {
@@ -990,11 +1027,12 @@ static NSUInteger KyoTokToastGeneration = 0;
         return;
     }
     UIAlertController *alert =
-        [UIAlertController alertControllerWithTitle:@"Сбросить настройки KyoTok?"
-                                            message:@"Все переключатели и быстрые настройки вернутся к исходным значениям."
+        [UIAlertController alertControllerWithTitle:KyoTokL(@"Сбросить настройки KyoTok?", @"Reset KyoTok settings?")
+                                            message:KyoTokL(@"Все переключатели и быстрые настройки вернутся к исходным значениям.",
+                                                            @"All toggles and quick settings will return to their defaults.")
                                      preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Отмена" style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Сбросить"
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Отмена", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Сбросить", @"Reset")
                                               style:UIAlertActionStyleDestructive
                                             handler:^(UIAlertAction *action) {
         [KyoTokSettings resetAll];

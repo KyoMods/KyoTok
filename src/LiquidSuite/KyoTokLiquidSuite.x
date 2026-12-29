@@ -58,6 +58,43 @@
     if ([KyoTokSettings boolForKey:@"comment_repost"]) return YES;
     return %orig;
 }
++ (BOOL)fwtfRepostInteractionEnabled {
+    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
+    return %orig;
+}
++ (BOOL)friendsV3EnableRepostCommentInput {
+    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
+    return %orig;
+}
++ (BOOL)friendsTabRepostMixInteractionEnable {
+    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
+    return %orig;
+}
+%end
+%end
+
+%group RepostPublicInteractABHooks
+%hook KyoTokRepostPublicInteractExp
++ (BOOL)enableQuickEmojiBar {
+    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
+    return %orig;
+}
++ (BOOL)enableReplyMention {
+    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
+    return %orig;
+}
++ (BOOL)enableZeroReplyGuide {
+    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
+    return %orig;
+}
++ (BOOL)enablePanelSwipeDismiss {
+    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
+    return %orig;
+}
++ (BOOL)enableNoticeQuickAction {
+    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
+    return %orig;
+}
 %end
 %end
 
@@ -940,6 +977,10 @@ void KyoTokInitLiquidSuite(void) {
     }
     if (objc_getClass("TTKABTest")) {
         %init(RepostCommentABHooks);
+    }
+    Class repostPubExpCls = objc_getClass("_TtC19TikTokCIShareABTest23RepostPublicInteractExp");
+    if (repostPubExpCls) {
+        %init(RepostPublicInteractABHooks, KyoTokRepostPublicInteractExp = repostPubExpCls);
     }
     if (objc_getClass("TTKUpvoteConfigImpl")) {
         %init(RepostOwnCheckHooks);

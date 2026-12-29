@@ -282,7 +282,7 @@
     self.checkView.image = [UIImage systemImageNamed:(selected ? @"checkmark.circle.fill" : @"circle")
                                    withConfiguration:checkConfig];
     self.checkView.tintColor = selected ? accent : [UIColor colorWithWhite:1.0 alpha:0.28];
-    self.accessibilityValue = selected ? @"Добавлено" : @"Не добавлено";
+    self.accessibilityValue = selected ? KyoTokL(@"Добавлено", @"Added") : KyoTokL(@"Не добавлено", @"Not added");
     self.alpha = dimmed ? 0.38 : 1.0;
 }
 
@@ -351,10 +351,10 @@
     UILabel *counter = nil;
     [picker setupShellInView:host
                   fromSource:sourceView
-                       title:@"Быстрые настройки"
+                       title:KyoTokL(@"Быстрые настройки", @"Quick Settings")
                 trailingText:@""
                  trailingOut:&counter
-                   footerBtn:@"Готово"
+                   footerBtn:KyoTokL(@"Готово", @"Done")
                   footerTint:KyoTokAccentColor()
                   bodyHeight:listHeight
                      content:listScroll];
@@ -446,7 +446,7 @@
         row.tag = (NSInteger)i;
         row.isAccessibilityElement = YES;
         row.accessibilityLabel = region.name;
-        row.accessibilityValue = selected ? @"Выбрано" : nil;
+        row.accessibilityValue = selected ? KyoTokL(@"Выбрано", @"Selected") : nil;
         row.accessibilityTraits = UIAccessibilityTraitButton;
         row.translatesAutoresizingMaskIntoConstraints = NO;
         [row addTarget:picker action:@selector(handleRegionRowTap:) forControlEvents:UIControlEventTouchUpInside];
@@ -525,10 +525,10 @@
     CGFloat listHeight = MIN((CGFloat)regions.count * 44.0, MAX(220.0, host.bounds.size.height * 0.50));
     [picker setupShellInView:host
                   fromSource:sourceView
-                       title:@"Регион ленты"
+                       title:KyoTokL(@"Регион ленты", @"Feed Region")
                 trailingText:nil
                  trailingOut:nil
-                   footerBtn:@"Закрыть"
+                   footerBtn:KyoTokL(@"Закрыть", @"Close")
                   footerTint:KyoTokTextSecondary()
                   bodyHeight:listHeight
                      content:listScroll];
@@ -592,7 +592,7 @@ static NSCache<NSString *, UIImage *> *KyoTokStreakThumbCache(void) {
     KyoTokSpringButton *fireBtn = [KyoTokSpringButton buttonWithType:UIButtonTypeCustom];
     fireBtn.layer.cornerCurve = kCACornerCurveContinuous;
     fireBtn.layer.cornerRadius = 11.0;
-    [fireBtn setTitle:@"🔥 Огонь" forState:UIControlStateNormal];
+    [fireBtn setTitle:KyoTokL(@"🔥 Огонь", @"🔥 Fire") forState:UIControlStateNormal];
     fireBtn.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
     [fireBtn.heightAnchor constraintEqualToConstant:36.0].active = YES;
     [fireBtn addTarget:picker action:@selector(handleFireTap) forControlEvents:UIControlEventTouchUpInside];
@@ -601,7 +601,7 @@ static NSCache<NSString *, UIImage *> *KyoTokStreakThumbCache(void) {
     KyoTokSpringButton *customBtn = [KyoTokSpringButton buttonWithType:UIButtonTypeCustom];
     customBtn.layer.cornerCurve = kCACornerCurveContinuous;
     customBtn.layer.cornerRadius = 11.0;
-    [customBtn setTitle:@"Свой текст…" forState:UIControlStateNormal];
+    [customBtn setTitle:KyoTokL(@"Свой текст…", @"Custom text…") forState:UIControlStateNormal];
     customBtn.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
     [customBtn.heightAnchor constraintEqualToConstant:36.0].active = YES;
     [customBtn addTarget:picker action:@selector(handleCustomTextTap) forControlEvents:UIControlEventTouchUpInside];
@@ -612,7 +612,7 @@ static NSCache<NSString *, UIImage *> *KyoTokStreakThumbCache(void) {
     [body addSubview:chips];
 
     UILabel *sectionLbl = [[UILabel alloc] initWithFrame:CGRectZero];
-    sectionLbl.text = @"Стикеры TikTok (избранные и недавние)";
+    sectionLbl.text = KyoTokL(@"Стикеры TikTok (избранные и недавние)", @"TikTok Stickers (favorites & recent)");
     sectionLbl.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold];
     sectionLbl.textColor = KyoTokTextSecondary();
     sectionLbl.translatesAutoresizingMaskIntoConstraints = NO;
@@ -634,7 +634,7 @@ static NSCache<NSString *, UIImage *> *KyoTokStreakThumbCache(void) {
     picker.gridStack = gridStack;
 
     UILabel *statusLbl = [[UILabel alloc] initWithFrame:CGRectZero];
-    statusLbl.text = @"Загрузка стикеров…";
+    statusLbl.text = KyoTokL(@"Загрузка стикеров…", @"Loading stickers…");
     statusLbl.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightRegular];
     statusLbl.textColor = KyoTokTextMuted();
     statusLbl.textAlignment = NSTextAlignmentCenter;
@@ -672,10 +672,10 @@ static NSCache<NSString *, UIImage *> *KyoTokStreakThumbCache(void) {
     CGFloat bodyHeight = MIN(320.0, MAX(250.0, host.bounds.size.height * 0.44));
     [picker setupShellInView:host
                   fromSource:sourceView
-                       title:@"Стик для огоньков"
+                       title:KyoTokL(@"Стик для огоньков", @"Streak Sticker")
                 trailingText:nil
                  trailingOut:nil
-                   footerBtn:@"Готово"
+                   footerBtn:KyoTokL(@"Готово", @"Done")
                   footerTint:KyoTokAccentColor()
                   bodyHeight:bodyHeight
                      content:body];
@@ -706,7 +706,7 @@ static NSCache<NSString *, UIImage *> *KyoTokStreakThumbCache(void) {
     self.customChipButton.backgroundColor = isCustomText ? accent : [UIColor colorWithWhite:1.0 alpha:0.08];
     [self.customChipButton setTitleColor:(isCustomText ? KyoTokInkOnAccent(accent) : KyoTokTextPrimary())
                                 forState:UIControlStateNormal];
-    NSString *customLabel = isCustomText ? [NSString stringWithFormat:@"%@", emoji] : @"Свой текст…";
+    NSString *customLabel = isCustomText ? [NSString stringWithFormat:@"%@", emoji] : KyoTokL(@"Свой текст…", @"Custom text…");
     [self.customChipButton setTitle:customLabel forState:UIControlStateNormal];
 }
 
@@ -718,7 +718,8 @@ static NSCache<NSString *, UIImage *> *KyoTokStreakThumbCache(void) {
 
     if (self.stickers.count == 0) {
         self.statusLabel.hidden = NO;
-        self.statusLabel.text = @"Открой стикеры в любом чате TikTok один раз, чтобы они появились здесь.\nПока будет отправляться выбранный эмодзи/текст.";
+        self.statusLabel.text = KyoTokL(@"Открой стикеры в любом чате TikTok один раз, чтобы они появились здесь.\nПока будет отправляться выбранный эмодзи/текст.",
+                                        @"Open stickers in any TikTok chat once so they appear here.\nFor now, your selected fire or text will be sent.");
         return;
     }
     self.statusLabel.hidden = YES;
@@ -742,7 +743,7 @@ static NSCache<NSString *, UIImage *> *KyoTokStreakThumbCache(void) {
             }
             NSDictionary *info = self.stickers[idx];
             NSString *sid = info[@"id"] ?: @"";
-            NSString *name = info[@"name"] ?: @"Стикер";
+            NSString *name = info[@"name"] ?: KyoTokL(@"Стикер", @"Sticker");
             NSString *urlStr = info[@"url"] ?: @"";
             BOOL selected = isStickerMode && sid.length > 0 && [sid isEqualToString:activeID];
 
@@ -756,7 +757,7 @@ static NSCache<NSString *, UIImage *> *KyoTokStreakThumbCache(void) {
             tile.layer.borderColor = selected ? accent.CGColor : nil;
             tile.isAccessibilityElement = YES;
             tile.accessibilityLabel = name;
-            tile.accessibilityValue = selected ? @"Выбран" : nil;
+            tile.accessibilityValue = selected ? KyoTokL(@"Выбран", @"Selected") : nil;
             tile.accessibilityTraits = UIAccessibilityTraitButton;
             [tile.heightAnchor constraintEqualToConstant:68.0].active = YES;
             [tile addTarget:self action:@selector(handleStickerTileTap:) forControlEvents:UIControlEventTouchUpInside];
@@ -857,17 +858,17 @@ static NSCache<NSString *, UIImage *> *KyoTokStreakThumbCache(void) {
     if (!presenter) return;
 
     UIAlertController *alert =
-        [UIAlertController alertControllerWithTitle:@"Текст или эмодзи для огоньков"
-                                            message:@"Отправляется раз в день каждому чату с активным огоньком."
+        [UIAlertController alertControllerWithTitle:KyoTokL(@"Текст или эмодзи для огоньков", @"Streak Text or Emoji")
+                                            message:KyoTokL(@"Отправляется раз в день каждому чату с активным огоньком.", @"Sent once per day to each chat with an active streak.")
                                      preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
         tf.placeholder = @"🔥";
         tf.text = [KyoTokSettings streakEmoji];
         tf.clearButtonMode = UITextFieldViewModeWhileEditing;
     }];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Отмена" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Отмена", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     __weak KyoTokStreakStickerPicker *weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:@"Сохранить"
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Сохранить", @"Save")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
         NSString *val = alert.textFields.firstObject.text ?: @"🔥";
@@ -890,7 +891,7 @@ static NSCache<NSString *, UIImage *> *KyoTokStreakThumbCache(void) {
     if (!sid.length) return;
     UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
     [h impactOccurred];
-    [KyoTokSettings setStreakStickerName:(info[@"name"] ?: @"Стикер")];
+    [KyoTokSettings setStreakStickerName:(info[@"name"] ?: KyoTokL(@"Стикер", @"Sticker"))];
     [KyoTokSettings setStreakStickerURL:(info[@"url"] ?: @"")];
     [KyoTokSettings setStreakStickerID:sid];
     [KyoTokSettings setStreakMode:@"sticker"];

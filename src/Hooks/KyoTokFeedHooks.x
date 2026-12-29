@@ -143,13 +143,13 @@ static void KyoTokPresentLikeConfirmation(void (^onConfirm)(void)) {
         return;
     }
     UIAlertController *alert =
-        [UIAlertController alertControllerWithTitle:@"Поставить лайк?"
+        [UIAlertController alertControllerWithTitle:KyoTokL(@"Поставить лайк?", @"Like this video?")
                                             message:nil
                                      preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Отмена"
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Отмена", @"Cancel")
                                               style:UIAlertActionStyleCancel
                                             handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Лайк"
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Лайк", @"Like")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
         KyoTokBypassLikeConfirm = YES;
@@ -167,13 +167,13 @@ static void KyoTokPresentFollowConfirmation(NSString *authorName, void (^onConfi
     }
     NSString *msg = authorName.length > 0 ? authorName : nil;
     UIAlertController *alert =
-        [UIAlertController alertControllerWithTitle:@"Подписаться?"
+        [UIAlertController alertControllerWithTitle:KyoTokL(@"Подписаться?", @"Follow this user?")
                                             message:msg
                                      preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Отмена"
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Отмена", @"Cancel")
                                               style:UIAlertActionStyleCancel
                                             handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Подписаться"
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Подписаться", @"Follow")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
         KyoTokBypassFollowConfirm = YES;

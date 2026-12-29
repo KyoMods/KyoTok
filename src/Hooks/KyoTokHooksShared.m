@@ -417,12 +417,12 @@ void KyoTokHandleSettingChanged(NSString *changed) {
             KyoTokApplyLivePlaybackRate();
             KyoTokApplyLiveVideoEngineSettings();
         }
-        KyoTokScheduleFeedRefresh(YES, @"Лента обновлена");
+        KyoTokScheduleFeedRefresh(YES, KyoTokL(@"Лента обновлена", @"Feed refreshed"));
     } else if ([changed isEqualToString:@"region_code"]) {
         KyoTokRegionOption *region = [KyoTokSettings activeRegionOverride];
         NSString *msg = region
-            ? [NSString stringWithFormat:@"%@ %@ · обновление ленты", region.flag, region.code]
-            : @"Регион по умолчанию · обновление ленты";
+            ? [NSString stringWithFormat:KyoTokL(@"%@ %@ · обновление ленты", @"%@ %@ · refreshing feed"), region.flag, region.code]
+            : KyoTokL(@"Регион по умолчанию · обновление ленты", @"Default region · refreshing feed");
         KyoTokScheduleFeedRefresh(YES, msg);
     } else if ([changed isEqualToString:@"full_numbers"] ||
                [changed isEqualToString:@"exact_dates"]) {
@@ -433,10 +433,11 @@ void KyoTokHandleSettingChanged(NSString *changed) {
     } else if ([changed isEqualToString:@"liquid_glass_tabbar"]) {
         KyoTokApplyTabBarGlassToAll(YES);
         BOOL on = [KyoTokSettings boolForKey:@"liquid_glass_tabbar"];
-        [KyoTokGlassPanel showToast:(on ? @"Liquid Glass включён" : @"Liquid Glass выключен")];
+        [KyoTokGlassPanel showToast:(on ? KyoTokL(@"Liquid Glass включён", @"Liquid Glass enabled")
+                                        : KyoTokL(@"Liquid Glass выключен", @"Liquid Glass disabled"))];
     } else if ([changed isEqualToString:@"tabbar_matte_blur"]) {
         KyoTokApplyTabBarGlassToAll(NO);
-        [KyoTokGlassPanel showToast:@"Перезапусти TikTok для мата и блюра"];
+        [KyoTokGlassPanel showToast:KyoTokL(@"Перезапусти TikTok для мата и блюра", @"Restart TikTok for matte & blur")];
     } else if ([changed isEqualToString:@"auto_streak"]) {
         if ([KyoTokSettings boolForKey:@"auto_streak"]) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
@@ -445,12 +446,15 @@ void KyoTokHandleSettingChanged(NSString *changed) {
             });
         }
     } else if ([changed isEqualToString:@"streak_payload"]) {
-        [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Огонёк: %@", [KyoTokSettings streakSummary]]];
+        [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Огонёк: %@", @"Streak: %@"), [KyoTokSettings streakSummary]]];
     } else if ([changed isEqualToString:@"auto_repost_own"] ||
                [changed isEqualToString:@"auto_like_own"]) {
         BOOL on = [KyoTokSettings boolForKey:changed];
-        NSString *label = [changed isEqualToString:@"auto_repost_own"] ? @"Авторепост" : @"Автолайк";
-        [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"%@ %@", label, on ? @"включён" : @"выключен"]];
+        NSString *label = [changed isEqualToString:@"auto_repost_own"]
+            ? KyoTokL(@"Авторепост", @"Auto-Repost")
+            : KyoTokL(@"Автолайк", @"Auto-Like");
+        [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"%@ %@", label,
+                                     on ? KyoTokL(@"включён", @"enabled") : KyoTokL(@"выключен", @"disabled")]];
         if (on) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
@@ -459,21 +463,24 @@ void KyoTokHandleSettingChanged(NSString *changed) {
         }
     } else if ([changed isEqualToString:@"profile_effect"]) {
         KyoTokProfileEffectOption *eff = [KyoTokSettings activeProfileEffectOption];
-        [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Эффект профиля: %@", eff.name]];
+        [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Эффект профиля: %@", @"Profile Effect: %@"), eff.name]];
     } else if ([changed isEqualToString:@"show_disliked_comments"]) {
         BOOL on = [KyoTokSettings boolForKey:@"show_disliked_comments"];
-        [KyoTokGlassPanel showToast:(on ? @"Скрытые комментарии показаны" : @"Скрытие дизлайкнутых включено")];
+        [KyoTokGlassPanel showToast:(on ? KyoTokL(@"Скрытые комментарии показаны", @"Disliked comments shown")
+                                        : KyoTokL(@"Скрытие дизлайкнутых включено", @"Disliked comments hidden"))];
     } else if ([changed isEqualToString:@"comment_search"]) {
         BOOL on = [KyoTokSettings boolForKey:@"comment_search"];
-        [KyoTokGlassPanel showToast:(on ? @"Поиск по комментариям включён" : @"Поиск по комментариям выключен")];
+        [KyoTokGlassPanel showToast:(on ? KyoTokL(@"Поиск по комментариям включён", @"Comment search enabled")
+                                        : KyoTokL(@"Поиск по комментариям выключен", @"Comment search disabled"))];
     } else if ([changed isEqualToString:@"comment_repost"] ||
                [changed isEqualToString:@"own_repost"] ||
                [changed isEqualToString:@"repost_add_text"] ||
                [changed isEqualToString:@"repost_long_press_like"] ||
                [changed isEqualToString:@"repost_digg"] ||
+               [changed isEqualToString:@"repost_interact"] ||
                [changed isEqualToString:@"repost_filter_non_following"] ||
                [changed isEqualToString:@"repost_hide_dm_tag"]) {
-        [KyoTokGlassPanel showToast:@"Перезапусти TikTok для применения"];
+        [KyoTokGlassPanel showToast:KyoTokL(@"Перезапусти TikTok для применения", @"Restart TikTok to apply")];
     } else if ([changed isEqualToString:@"lg_tiktok_master"] ||
                [changed isEqualToString:@"lg_reposts"] ||
                [changed isEqualToString:@"lg_side_drawer"] ||
@@ -482,14 +489,14 @@ void KyoTokHandleSettingChanged(NSString *changed) {
                [changed isEqualToString:@"exp_glass_panels"] ||
                [changed isEqualToString:@"lg_panels"] ||
                [changed isEqualToString:@"lg_floating_pills"]) {
-        [KyoTokGlassPanel showToast:@"Открой панель заново или перезапусти TikTok"];
+        [KyoTokGlassPanel showToast:KyoTokL(@"Открой панель заново или перезапусти TikTok", @"Reopen panel or restart TikTok")];
     } else if ([changed hasPrefix:@"tabGlass_"]) {
         KyoTokApplyTabBarGlassToAll(YES);
     } else if ([changed hasPrefix:@"exp_"]) {
         if ([changed isEqualToString:@"exp_slide_haptic"]) {
             KyoTokTriggerSwipeHapticIfEnabled();
         } else {
-            [KyoTokGlassPanel showToast:@"Может потребоваться перезапуск TikTok"];
+            [KyoTokGlassPanel showToast:KyoTokL(@"Может потребоваться перезапуск TikTok", @"TikTok restart may be required")];
         }
     }
 }

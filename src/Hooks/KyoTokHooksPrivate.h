@@ -1005,6 +1005,21 @@
 @interface TTKStoreRegionModel : NSObject
 @end
 
+@interface TTKStoreRegionManager : NSObject
+@end
+
+@interface TIKTOKRegionManager : NSObject
+@end
+
+@interface IESOverseasFeatureRegionUtils : NSObject
+@end
+
+@interface GBLRegionServiceImpl : NSObject
+@end
+
+@interface KyoTokChangeRegionUtils : NSObject
+@end
+
 @interface BDInstallGlobalConfig : NSObject
 @end
 
@@ -1012,6 +1027,21 @@
 @end
 
 @interface TTNetworkManager : NSObject
+@end
+
+@interface TTNetworkManagerChromium : NSObject
+@end
+
+@interface AWENetworkRequestSerializer : NSObject
+@end
+
+@interface AWENetworkServiceRequestJSONSerializer : NSObject
+@end
+
+@interface TTInstallGetHTTPRequestSerializer : NSObject
+@end
+
+@interface TTTInstallIDPostDataHttpRequestSerializer : NSObject
 @end
 
 @interface TTLHAppBaseInfo : NSObject

@@ -7,6 +7,7 @@ include $(THEOS)/makefiles/common.mk
 LIBRARY_NAME := KyoTok
 KyoTok_FILES := \
 	src/Tweak.x \
+	src/Core/KyoTokL10n.m \
 	src/Core/KyoTokSettings.m \
 	src/Pet/KyoTokPetSprites.m \
 	src/Pet/KyoTokPet.m \
@@ -15,6 +16,7 @@ KyoTok_FILES := \
 	src/UI/KyoTokPickers.m \
 	src/UI/KyoTokTabGlassPreview.m \
 	src/UI/KyoTokProfileEffects.m \
+	src/UI/KyoTokOnboarding.m \
 	src/UI/KyoTokGlassPanel.m \
 	src/UI/KyoTokGlassPanelSections.m \
 	src/LiquidSuite/KyoTokLiquidSurface.m \

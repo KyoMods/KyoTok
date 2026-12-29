@@ -44,42 +44,128 @@ static BOOL KyoTokTryOpenExternalInSafari(id urlOrString) {
 }
 
 
-#pragma mark - Region Spoof Hooks (Carrier & TikTok Region Services)
+#pragma mark - Region Spoof & Russian Region-Lock Bypass Helpers
+
+static BOOL KyoTokIsRUCode(id val) {
+    if (![val isKindOfClass:[NSString class]]) return NO;
+    NSString *s = [(NSString *)val stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    return [s caseInsensitiveCompare:@"RU"] == NSOrderedSame ||
+           [s caseInsensitiveCompare:@"RUS"] == NSOrderedSame;
+}
+
+static BOOL KyoTokIsRUMCC(id val) {
+    if (![val isKindOfClass:[NSString class]]) return NO;
+    return [(NSString *)val hasPrefix:@"250"];
+}
+
+static KyoTokRegionOption *KyoTokFallbackNonRURegion(void) {
+    return [KyoTokSettings regionForCode:@"US"];
+}
+
+static KyoTokRegionOption *KyoTokEffectiveRegionForCode(id origCode) {
+    KyoTokRegionOption *override = [KyoTokSettings activeRegionOverride];
+    if (override) return override;
+    if (KyoTokIsRUCode(origCode)) return KyoTokFallbackNonRURegion();
+    return nil;
+}
+
+static KyoTokRegionOption *KyoTokEffectiveRegionForMCC(id origMCC) {
+    KyoTokRegionOption *override = [KyoTokSettings activeRegionOverride];
+    if (override) return override;
+    if (KyoTokIsRUMCC(origMCC)) return KyoTokFallbackNonRURegion();
+    return nil;
+}
+
+static NSString *KyoTokSpoofedMCCMNC(KyoTokRegionOption *region) {
+    if (!region || !region.mcc.length) return @"310410";
+    return [NSString stringWithFormat:@"%@%@", region.mcc, region.mnc ?: @""];
+}
+
+#pragma mark - Region Spoof Hooks (Carrier, Locale & TikTok Region Services)
 
 %group RegionHooks
+
+%hook NSLocale
+
+- (NSString *)countryCode {
+    NSString *orig = %orig;
+    KyoTokRegionOption *region = KyoTokEffectiveRegionForCode(orig);
+    if (region) return region.code;
+    return orig;
+}
+
+- (NSString *)regionCode {
+    NSString *orig = %orig;
+    KyoTokRegionOption *region = KyoTokEffectiveRegionForCode(orig);
+    if (region) return region.code;
+    return orig;
+}
+
+- (id)objectForKey:(NSLocaleKey)key {
+    id orig = %orig(key);
+    if ([key isEqual:NSLocaleCountryCode]) {
+        KyoTokRegionOption *region = KyoTokEffectiveRegionForCode(orig);
+        if (region) return region.code;
+    }
+    return orig;
+}
+
+%end
+
+static BOOL KyoTokDetectedRUSIM = NO;
 
 %hook CTCarrier
 
 - (NSString *)isoCountryCode {
-    KyoTokRegionOption *region = [KyoTokSettings activeRegionOverride];
+    NSString *orig = %orig;
+    if (KyoTokIsRUCode(orig)) KyoTokDetectedRUSIM = YES;
+    KyoTokRegionOption *region = KyoTokEffectiveRegionForCode(orig);
     if (region) {
         return region.code.lowercaseString;
     }
-    return %orig;
+    return orig;
 }
 
 - (NSString *)mobileCountryCode {
-    KyoTokRegionOption *region = [KyoTokSettings activeRegionOverride];
+    NSString *orig = %orig;
+    if (KyoTokIsRUMCC(orig)) KyoTokDetectedRUSIM = YES;
+    KyoTokRegionOption *region = KyoTokEffectiveRegionForMCC(orig);
     if (region && region.mcc.length > 0) {
         return region.mcc;
     }
-    return %orig;
+    return orig;
 }
 
 - (NSString *)mobileNetworkCode {
+    NSString *orig = %orig;
     KyoTokRegionOption *region = [KyoTokSettings activeRegionOverride];
+    if (!region && KyoTokDetectedRUSIM) {
+        region = KyoTokFallbackNonRURegion();
+    }
     if (region && region.mnc.length > 0) {
         return region.mnc;
     }
-    return %orig;
+    return orig;
 }
 
 - (NSString *)carrierName {
+    NSString *orig = %orig;
     KyoTokRegionOption *region = [KyoTokSettings activeRegionOverride];
+    if (!region && (KyoTokDetectedRUSIM || ([orig isKindOfClass:[NSString class]] && ({
+        NSString *low = orig.lowercaseString;
+        [low containsString:@"mts"] || [low containsString:@"мтс"] ||
+        [low containsString:@"megafon"] || [low containsString:@"мегафон"] ||
+        [low containsString:@"beeline"] || [low containsString:@"билайн"] ||
+        [low containsString:@"tele2"] || [low containsString:@"t2"] ||
+        [low containsString:@"yota"] || [low containsString:@"tinkoff"] ||
+        [low containsString:@"rostelecom"];
+    })))) {
+        region = KyoTokFallbackNonRURegion();
+    }
     if (region && region.carrierName.length > 0) {
         return region.carrierName;
     }
-    return %orig;
+    return orig;
 }
 
 %end
@@ -87,15 +173,17 @@ static BOOL KyoTokTryOpenExternalInSafari(id urlOrString) {
 %hook TTKStoreRegionService
 
 - (id)getStoreRegion {
-    KyoTokRegionOption *region = [KyoTokSettings activeRegionOverride];
+    id orig = %orig;
+    KyoTokRegionOption *region = KyoTokEffectiveRegionForCode(orig);
     if (region) return region.code;
-    return %orig;
+    return orig;
 }
 
 - (id)storeRegion {
-    KyoTokRegionOption *region = [KyoTokSettings activeRegionOverride];
+    id orig = %orig;
+    KyoTokRegionOption *region = KyoTokEffectiveRegionForCode(orig);
     if (region) return region.code;
-    return %orig;
+    return orig;
 }
 
 %end
@@ -103,9 +191,10 @@ static BOOL KyoTokTryOpenExternalInSafari(id urlOrString) {
 %hook TTKStoreRegionModel
 
 - (id)storeRegion {
-    KyoTokRegionOption *region = [KyoTokSettings activeRegionOverride];
+    id orig = %orig;
+    KyoTokRegionOption *region = KyoTokEffectiveRegionForCode(orig);
     if (region) return region.code;
-    return %orig;
+    return orig;
 }
 
 %end
@@ -113,9 +202,10 @@ static BOOL KyoTokTryOpenExternalInSafari(id urlOrString) {
 %hook BDInstallGlobalConfig
 
 - (id)currentAppRegion {
-    KyoTokRegionOption *region = [KyoTokSettings activeRegionOverride];
+    id orig = %orig;
+    KyoTokRegionOption *region = KyoTokEffectiveRegionForCode(orig);
     if (region) return region.code;
-    return %orig;
+    return orig;
 }
 
 %end
@@ -123,9 +213,10 @@ static BOOL KyoTokTryOpenExternalInSafari(id urlOrString) {
 %hook TTInstallIDManager
 
 - (id)currentAppRegion {
-    KyoTokRegionOption *region = [KyoTokSettings activeRegionOverride];
+    id orig = %orig;
+    KyoTokRegionOption *region = KyoTokEffectiveRegionForCode(orig);
     if (region) return region.code;
-    return %orig;
+    return orig;
 }
 
 %end
@@ -133,9 +224,10 @@ static BOOL KyoTokTryOpenExternalInSafari(id urlOrString) {
 %hook TTNetworkManager
 
 - (id)userRegion {
-    KyoTokRegionOption *region = [KyoTokSettings activeRegionOverride];
+    id orig = %orig;
+    KyoTokRegionOption *region = KyoTokEffectiveRegionForCode(orig);
     if (region) return region.code;
-    return %orig;
+    return orig;
 }
 
 %end
@@ -143,9 +235,10 @@ static BOOL KyoTokTryOpenExternalInSafari(id urlOrString) {
 %hook TTLHAppBaseInfo
 
 - (id)carrierRegion {
-    KyoTokRegionOption *region = [KyoTokSettings activeRegionOverride];
+    id orig = %orig;
+    KyoTokRegionOption *region = KyoTokEffectiveRegionForCode(orig);
     if (region) return region.code;
-    return %orig;
+    return orig;
 }
 
 %end
@@ -153,9 +246,113 @@ static BOOL KyoTokTryOpenExternalInSafari(id urlOrString) {
 %hook AWESecurity
 
 - (id)storeRegion {
-    KyoTokRegionOption *region = [KyoTokSettings activeRegionOverride];
+    id orig = %orig;
+    KyoTokRegionOption *region = KyoTokEffectiveRegionForCode(orig);
     if (region) return region.code;
-    return %orig;
+    return orig;
+}
+
+%end
+
+%end
+
+%group TikTokRegionManagerHooks
+
+%hook TIKTOKRegionManager
+
++ (id)region {
+    id orig = %orig;
+    KyoTokRegionOption *r = KyoTokEffectiveRegionForCode(orig);
+    return r ? r.code : orig;
+}
+
++ (id)localRegion {
+    id orig = %orig;
+    KyoTokRegionOption *r = KyoTokEffectiveRegionForCode(orig);
+    return r ? r.code : orig;
+}
+
++ (id)systemRegion {
+    id orig = %orig;
+    KyoTokRegionOption *r = KyoTokEffectiveRegionForCode(orig);
+    return r ? r.code : orig;
+}
+
++ (id)carrierRegion {
+    id orig = %orig;
+    KyoTokRegionOption *r = KyoTokEffectiveRegionForCode(orig);
+    return r ? r.code : orig;
+}
+
++ (id)mccmnc {
+    id orig = %orig;
+    KyoTokRegionOption *r = KyoTokEffectiveRegionForMCC(orig);
+    return r ? KyoTokSpoofedMCCMNC(r) : orig;
+}
+
++ (BOOL)isRegion:(id)code {
+    if (KyoTokIsRUCode(code)) return NO;
+    KyoTokRegionOption *override = [KyoTokSettings activeRegionOverride];
+    if (override && [code isKindOfClass:[NSString class]]) {
+        return [(NSString *)code caseInsensitiveCompare:override.code] == NSOrderedSame;
+    }
+    return %orig(code);
+}
+
++ (BOOL)isInRegions:(id)regions {
+    KyoTokRegionOption *override = [KyoTokSettings activeRegionOverride];
+    if (override && [regions isKindOfClass:[NSArray class]]) {
+        for (id item in (NSArray *)regions) {
+            if ([item isKindOfClass:[NSString class]] &&
+                [(NSString *)item caseInsensitiveCompare:override.code] == NSOrderedSame) {
+                return YES;
+            }
+        }
+        return NO;
+    }
+    if ([regions isKindOfClass:[NSArray class]]) {
+        NSMutableArray *filtered = nil;
+        for (id item in (NSArray *)regions) {
+            if (KyoTokIsRUCode(item)) {
+                if (!filtered) {
+                    filtered = [(NSArray *)regions mutableCopy];
+                }
+                [filtered removeObject:item];
+            }
+        }
+        if (filtered) {
+            return filtered.count > 0 ? %orig(filtered) : NO;
+        }
+    }
+    return %orig(regions);
+}
+
+%end
+
+%end
+
+%group OverseasRegionUtilsHooks
+
+%hook IESOverseasFeatureRegionUtils
+
++ (id)getRegion {
+    id orig = %orig;
+    KyoTokRegionOption *r = KyoTokEffectiveRegionForCode(orig);
+    return r ? r.code : orig;
+}
+
+%end
+
+%end
+
+%group GBLRegionServiceHooks
+
+%hook GBLRegionServiceImpl
+
+- (id)currentRegion {
+    id orig = %orig;
+    KyoTokRegionOption *r = KyoTokEffectiveRegionForCode(orig);
+    return r ? r.code : orig;
 }
 
 %end
@@ -439,6 +636,15 @@ static inline BOOL KyoTokGlassFloatingPillsOn(void) {
 
 void KyoTokInitSystemHooks(void) {
     %init(RegionHooks);
+    if (objc_getClass("TIKTOKRegionManager")) {
+        %init(TikTokRegionManagerHooks);
+    }
+    if (objc_getClass("IESOverseasFeatureRegionUtils")) {
+        %init(OverseasRegionUtilsHooks);
+    }
+    if (objc_getClass("GBLRegionServiceImpl")) {
+        %init(GBLRegionServiceHooks);
+    }
     %init(SystemHooks);
     %init(ExperimentalHooks);
     %init(LiquidGlassSwiftHooks,

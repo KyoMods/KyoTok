@@ -83,7 +83,7 @@
     [self addSubview:_mockAuthor];
 
     _mockCaption = [[UILabel alloc] initWithFrame:CGRectZero];
-    _mockCaption.text = @"#liquidglass · потяни пилюлю";
+    _mockCaption.text = KyoTokL(@"#liquidglass · потяни пилюлю", @"#liquidglass · drag the pill");
     _mockCaption.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightRegular];
     _mockCaption.textColor = [UIColor colorWithWhite:1.0 alpha:0.72];
     _mockCaption.userInteractionEnabled = NO;
@@ -121,7 +121,7 @@
     _backdropToggleBtn.layer.cornerCurve = kCACornerCurveContinuous;
     _backdropToggleBtn.layer.cornerRadius = 13.0;
     _backdropToggleBtn.layer.borderWidth = 0.5;
-    _backdropToggleBtn.accessibilityLabel = @"Сменить фон превью";
+    _backdropToggleBtn.accessibilityLabel = KyoTokL(@"Сменить фон превью", @"Toggle preview backdrop");
     [_backdropToggleBtn addTarget:self action:@selector(handleBackdropToggleTap) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:_backdropToggleBtn];
 
@@ -174,7 +174,9 @@
     _pillView.layer.borderWidth = 0.5;
     [_glassView.contentView addSubview:_pillView];
 
-    NSArray<NSString *> *titles = @[ @"Главная", @"Друзья", @"", @"Входящие", @"Профиль" ];
+    NSArray<NSString *> *titles = [KyoTokSettings isRussianLanguage]
+        ? @[ @"Главная", @"Друзья", @"", @"Входящие", @"Профиль" ]
+        : @[ @"Home", @"Friends", @"", @"Inbox", @"Profile" ];
     NSArray<NSString *> *symbols = @[ @"house.fill", @"person.crop.circle.fill", @"", @"ellipsis.message", @"person" ];
     UIImageSymbolConfiguration *symCfg =
         [UIImageSymbolConfiguration configurationWithPointSize:16.5 weight:UIImageSymbolWeightMedium];
@@ -182,7 +184,7 @@
     for (NSUInteger i = 0; i < titles.count; i++) {
         UIControl *btn = [[UIControl alloc] initWithFrame:CGRectZero];
         btn.tag = (NSInteger)i;
-        btn.accessibilityLabel = titles[i].length ? titles[i] : @"Создать";
+        btn.accessibilityLabel = titles[i].length ? titles[i] : KyoTokL(@"Создать", @"Create");
         [btn addTarget:self action:@selector(handlePreviewTabTap:) forControlEvents:UIControlEventTouchUpInside];
 
         if (i == 2) {

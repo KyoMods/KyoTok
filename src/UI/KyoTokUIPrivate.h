@@ -1,4 +1,5 @@
 #import "KyoTokUI.h"
+#import "KyoTokOnboarding.h"
 #import "KyoTokHooks.h"
 #import "KyoTokPet.h"
 #import "KyoTokSettings.h"
@@ -229,6 +230,8 @@ FOUNDATION_EXTERN CGAffineTransform KyoTokAnchoredStartTransform(UIView *sourceV
 - (void)handlePetTileTap:(UIControl *)sender;
 - (void)handleProfileEffectTileTap:(UIControl *)sender;
 - (void)handleAccentSwatchTap:(UIButton *)sender;
+- (void)handleLanguageSegmentTap:(UIButton *)sender;
+- (void)handleShowOnboardingTap;
 - (void)handleResetTap;
 - (void)openQuickPicker;
 - (void)handleLiquidSuiteExpandTap;

@@ -167,7 +167,7 @@ static NSString *KyoTokCommentAuthorHandle(AWEUserModel *author) {
 }
 
 static NSString *KyoTokCommentAuthorName(AWEUserModel *author) {
-    if (!author) return @"Пользователь";
+    if (!author) return KyoTokL(@"Пользователь", @"User");
     @try {
         if ([author respondsToSelector:@selector(nickname)]) {
             NSString *n = [author nickname];
@@ -175,7 +175,7 @@ static NSString *KyoTokCommentAuthorName(AWEUserModel *author) {
         }
     } @catch (__unused NSException *ex) {}
     NSString *h = KyoTokCommentAuthorHandle(author);
-    return h.length > 0 ? h : @"Пользователь";
+    return h.length > 0 ? h : KyoTokL(@"Пользователь", @"User");
 }
 
 static NSArray *KyoTokSafeCommentArray(id obj, SEL sel) {
@@ -335,7 +335,7 @@ static id KyoTokResolveCommentDataController(TTKCommentPanelViewController *vc, 
     tf.textColor = [UIColor whiteColor];
     tf.tintColor = KyoTokCommentAccentColor();
     tf.attributedPlaceholder = [[NSAttributedString alloc]
-        initWithString:@"Поиск в комментариях…"
+        initWithString:KyoTokL(@"Поиск в комментариях…", @"Search comments…")
             attributes:@{ NSForegroundColorAttributeName: [UIColor colorWithWhite:1.0 alpha:0.46] }];
     tf.returnKeyType = UIReturnKeySearch;
     tf.clearButtonMode = UITextFieldViewModeWhileEditing;
@@ -360,7 +360,7 @@ static id KyoTokResolveCommentDataController(TTKCommentPanelViewController *vc, 
     _countBadge = badge;
 
     UIButton *doneBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    [doneBtn setTitle:@"Готово" forState:UIControlStateNormal];
+    [doneBtn setTitle:KyoTokL(@"Готово", @"Done") forState:UIControlStateNormal];
     [doneBtn setTitleColor:KyoTokCommentAccentColor() forState:UIControlStateNormal];
     doneBtn.titleLabel.font = [UIFont systemFontOfSize:14.5 weight:UIFontWeightSemibold];
     doneBtn.titleLabel.lineBreakMode = NSLineBreakByClipping;
@@ -395,7 +395,7 @@ static id KyoTokResolveCommentDataController(TTKCommentPanelViewController *vc, 
 
     UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0.0, 0.0, 320.0, 56.0)];
     UIButton *loadBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    [loadBtn setTitle:@"Загрузить ещё комментарии" forState:UIControlStateNormal];
+    [loadBtn setTitle:KyoTokL(@"Загрузить ещё комментарии", @"Load More Comments") forState:UIControlStateNormal];
     [loadBtn setTitleColor:KyoTokCommentAccentColor() forState:UIControlStateNormal];
     loadBtn.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
     loadBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.08];
@@ -713,8 +713,9 @@ static id KyoTokResolveCommentDataController(TTKCommentPanelViewController *vc, 
     if (self.filteredEntries.count == 0) {
         self.emptyLabel.hidden = NO;
         self.emptyLabel.text = trimmed.length > 0
-            ? [NSString stringWithFormat:@"По запросу «%@» ничего не найдено.\nПопробуй загрузить ещё комментарии ниже.", trimmed]
-            : @"Пока нет загруженных комментариев.";
+            ? [NSString stringWithFormat:KyoTokL(@"По запросу «%@» ничего не найдено.\nПопробуй загрузить ещё комментарии ниже.",
+                                                 @"No matches for “%@”.\nTry loading more comments below."), trimmed]
+            : KyoTokL(@"Пока нет загруженных комментариев.", @"No loaded comments yet.");
     } else {
         self.emptyLabel.hidden = YES;
     }
@@ -836,7 +837,7 @@ static id KyoTokResolveCommentDataController(TTKCommentPanelViewController *vc, 
     if (entry.authorHandle.length > 0 && ![entry.authorHandle isEqualToString:entry.authorName]) {
         [meta appendFormat:@" @%@", entry.authorHandle];
     }
-    if (entry.isReply) [meta appendString:@" · ↳ ответ"];
+    if (entry.isReply) [meta appendString:KyoTokL(@" · ↳ ответ", @" · ↳ reply")];
 
     metaLbl.attributedText = [self highlightedString:meta
                                                query:self.currentQuery
@@ -903,7 +904,7 @@ static id KyoTokResolveCommentDataController(TTKCommentPanelViewController *vc, 
         });
     } else if (entry.text.length > 0) {
         UIPasteboard.generalPasteboard.string = entry.text;
-        [KyoTokGlassPanel showToast:@"Комментарий скопирован"];
+        [KyoTokGlassPanel showToast:KyoTokL(@"Комментарий скопирован", @"Comment copied")];
     }
 }
 
@@ -917,7 +918,7 @@ static id KyoTokResolveCommentDataController(TTKCommentPanelViewController *vc, 
         UIPasteboard.generalPasteboard.string = entry.text;
         UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
         [h impactOccurred];
-        [KyoTokGlassPanel showToast:@"Комментарий скопирован"];
+        [KyoTokGlassPanel showToast:KyoTokL(@"Комментарий скопирован", @"Comment copied")];
     }
 }
 
@@ -1052,7 +1053,7 @@ static void KyoTokUpdateCommentSearchButton(TTKCommentPanelViewController *vc) {
         btn.layer.cornerRadius = 14.0;
         btn.layer.borderWidth = 0.5;
         btn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
-        btn.accessibilityLabel = @"Поиск по комментариям";
+        btn.accessibilityLabel = KyoTokL(@"Поиск по комментариям", @"Search comments");
         [btn addTarget:vc action:@selector(kyotok_toggleCommentSearch) forControlEvents:UIControlEventTouchUpInside];
         objc_setAssociatedObject(vc, KyoTokCommentSearchBtnKey, btn, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }

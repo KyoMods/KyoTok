@@ -132,7 +132,7 @@ void KyoTokMarkAllChatsAsRead(void) {
         }
 
         if (unread.count == 0) {
-            [KyoTokGlassPanel showToast:@"Непрочитанных чатов нет"];
+            [KyoTokGlassPanel showToast:KyoTokL(@"Непрочитанных чатов нет", @"No unread chats")];
             return;
         }
 
@@ -144,7 +144,7 @@ void KyoTokMarkAllChatsAsRead(void) {
         }
         KyoTokBypassGhostRead = NO;
 
-        [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Прочитано чатов: %lu", (unsigned long)marked]];
+        [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Прочитано чатов: %lu", @"Marked %lu chats read"), (unsigned long)marked]];
     });
 }
 
@@ -640,7 +640,7 @@ static void KyoTokInstallCaptionLongPressIfNeeded(AWEPlayInteractionDescriptionL
     UIPasteboard.generalPasteboard.string = trimmed;
     UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
     [haptic impactOccurred];
-    [KyoTokGlassPanel showToast:@"Описание скопировано"];
+    [KyoTokGlassPanel showToast:KyoTokL(@"Описание скопировано", @"Caption copied")];
 }
 
 %end
@@ -655,7 +655,7 @@ static void KyoTokInstallCaptionLongPressIfNeeded(AWEPlayInteractionDescriptionL
             UIPasteboard.generalPasteboard.string = trimmed;
             UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
             [haptic impactOccurred];
-            [KyoTokGlassPanel showToast:@"Комментарий скопирован"];
+            [KyoTokGlassPanel showToast:KyoTokL(@"Комментарий скопирован", @"Comment copied")];
         }
     }
     %orig(cell, comment, userInfo);
@@ -1514,9 +1514,9 @@ static void KyoTokSendStreakBatch(NSArray<TIMOConversation *> *targets,
     if (index >= targets.count) {
         KyoTokAutoStreakBusy = NO;
         if (sentCount > 0) {
-            [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Огоньки продлены: %lu", (unsigned long)sentCount]];
+            [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Огоньки продлены: %lu", @"Streaks renewed: %lu"), (unsigned long)sentCount]];
         } else if (manual) {
-            [KyoTokGlassPanel showToast:@"Не удалось продлить огоньки"];
+            [KyoTokGlassPanel showToast:KyoTokL(@"Не удалось продлить огоньки", @"Could not renew streaks")];
         }
         return;
     }
@@ -1548,7 +1548,7 @@ void KyoTokRenewStreaksNow(BOOL manual) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!manual && ![KyoTokSettings boolForKey:@"auto_streak"]) return;
         if (KyoTokAutoStreakBusy) {
-            if (manual) [KyoTokGlassPanel showToast:@"Огоньки уже отправляются…"];
+            if (manual) [KyoTokGlassPanel showToast:KyoTokL(@"Огоньки уже отправляются…", @"Renewing streaks…")];
             return;
         }
 
@@ -1633,7 +1633,7 @@ void KyoTokRenewStreaksNow(BOOL manual) {
 
         if (byID.count == 0) {
             if (manual) {
-                [KyoTokGlassPanel showToast:@"Чаты ещё загружаются…"];
+                [KyoTokGlassPanel showToast:KyoTokL(@"Чаты ещё загружаются…", @"Chats still loading…")];
             }
             return;
         }
@@ -1656,7 +1656,7 @@ void KyoTokRenewStreaksNow(BOOL manual) {
 
         if (targets.count == 0) {
             if (manual) {
-                [KyoTokGlassPanel showToast:@"Активных огоньков для продления нет"];
+                [KyoTokGlassPanel showToast:KyoTokL(@"Активных огоньков для продления нет", @"No active streaks to renew")];
             }
             return;
         }
@@ -1990,14 +1990,14 @@ static void KyoTokRunOwnVideosBatch(NSArray<AWEAwemeModel *> *items,
     if (index >= items.count) {
         KyoTokOwnBatchBusy = NO;
         if (likedCount > 0 && repostedCount > 0) {
-            [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Автолайк (%lu) и репост (%lu)",
+            [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Автолайк (%lu) и репост (%lu)", @"Auto-liked (%lu) & reposted (%lu)"),
                                          (unsigned long)likedCount, (unsigned long)repostedCount]];
         } else if (likedCount > 0) {
-            [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Автолайк: %lu видео", (unsigned long)likedCount]];
+            [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Автолайк: %lu видео", @"Auto-liked %lu videos"), (unsigned long)likedCount]];
         } else if (repostedCount > 0) {
-            [KyoTokGlassPanel showToast:[NSString stringWithFormat:@"Авторепост: %lu видео", (unsigned long)repostedCount]];
+            [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Авторепост: %lu видео", @"Auto-reposted %lu videos"), (unsigned long)repostedCount]];
         } else if (manual) {
-            [KyoTokGlassPanel showToast:@"Все загруженные видео уже обработаны"];
+            [KyoTokGlassPanel showToast:KyoTokL(@"Все загруженные видео уже обработаны", @"All loaded videos already processed")];
         }
         return;
     }
@@ -2072,7 +2072,7 @@ void KyoTokProcessOwnVideosNow(BOOL manual) {
                (unsigned long)targets.count, doLike, doRepost);
 
         if (targets.count == 0) {
-            if (manual) [KyoTokGlassPanel showToast:@"Открой свой профиль для загрузки видео"];
+            if (manual) [KyoTokGlassPanel showToast:KyoTokL(@"Открой свой профиль для загрузки видео", @"Open your profile to load videos")];
             return;
         }
 
@@ -2107,16 +2107,16 @@ static void KyoTokHandleOwnPublishedAweme(AWEAwemeModel *aweme, const char *sour
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
                 if (KyoTokAttemptAutoRepost(aweme, itemID)) {
-                    [KyoTokGlassPanel showToast:@"Авторепост опубликован"];
+                    [KyoTokGlassPanel showToast:KyoTokL(@"Авторепост опубликован", @"Auto-repost published")];
                 }
             });
         }
         if (didLike && didRepost) {
-            [KyoTokGlassPanel showToast:@"Автолайк и авторепост выполнены"];
+            [KyoTokGlassPanel showToast:KyoTokL(@"Автолайк и авторепост выполнены", @"Auto-like & auto-repost done")];
         } else if (didLike) {
-            [KyoTokGlassPanel showToast:@"Автолайк поставлен"];
+            [KyoTokGlassPanel showToast:KyoTokL(@"Автолайк поставлен", @"Auto-liked")];
         } else if (didRepost) {
-            [KyoTokGlassPanel showToast:@"Авторепост опубликован"];
+            [KyoTokGlassPanel showToast:KyoTokL(@"Авторепост опубликован", @"Auto-repost published")];
         }
     });
 }

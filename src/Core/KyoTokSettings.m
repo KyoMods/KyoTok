@@ -34,8 +34,20 @@ static NSString * const KyoTokTabGlassPillKey = @"KyoTok.tabGlass.pillEnabled";
 static NSString * const KyoTokTabGlassPillAlphaKey = @"KyoTok.tabGlass.pillAlpha";
 static NSString * const KyoTokTabGlassAutoFitKey = @"KyoTok.tabGlass.autoFit";
 static NSString * const KyoTokLiquidSuiteExpandedKey = @"KyoTok.liquidSuite.expanded";
+static NSString * const KyoTokLanguageDefaultsKey = @"KyoTok.language";
+static NSString * const KyoTokOnboardingCompletedKey = @"KyoTok.onboardingCompleted";
 
 @implementation KyoTokSectionInfo
+@synthesize title = _title;
+@synthesize subtitle = _subtitle;
+
+- (NSString *)title {
+    return KyoTokTr(_title);
+}
+
+- (NSString *)subtitle {
+    return KyoTokTr(_subtitle);
+}
 
 + (instancetype)sectionWithID:(NSString *)identifier
                         title:(NSString *)title
@@ -52,6 +64,16 @@ static NSString * const KyoTokLiquidSuiteExpandedKey = @"KyoTok.liquidSuite.expa
 @end
 
 @implementation KyoTokSettingItem
+@synthesize title = _title;
+@synthesize subtitle = _subtitle;
+
+- (NSString *)title {
+    return KyoTokTr(_title);
+}
+
+- (NSString *)subtitle {
+    return KyoTokTr(_subtitle);
+}
 
 + (instancetype)itemWithID:(NSString *)identifier
                  sectionID:(NSString *)sectionID
@@ -72,6 +94,11 @@ static NSString * const KyoTokLiquidSuiteExpandedKey = @"KyoTok.liquidSuite.expa
 @end
 
 @implementation KyoTokRegionOption
+@synthesize name = _name;
+
+- (NSString *)name {
+    return KyoTokTr(_name);
+}
 
 + (instancetype)regionWithCode:(NSString *)code
                           flag:(NSString *)flag
@@ -92,6 +119,11 @@ static NSString * const KyoTokLiquidSuiteExpandedKey = @"KyoTok.liquidSuite.expa
 @end
 
 @implementation KyoTokAccentOption
+@synthesize name = _name;
+
+- (NSString *)name {
+    return KyoTokTr(_name);
+}
 
 + (instancetype)accentWithID:(NSString *)identifier
                         name:(NSString *)name
@@ -110,6 +142,16 @@ static NSString * const KyoTokLiquidSuiteExpandedKey = @"KyoTok.liquidSuite.expa
 @end
 
 @implementation KyoTokPetOption
+@synthesize name = _name;
+@synthesize subtitle = _subtitle;
+
+- (NSString *)name {
+    return KyoTokTr(_name);
+}
+
+- (NSString *)subtitle {
+    return KyoTokTr(_subtitle);
+}
 
 + (instancetype)petWithID:(NSString *)identifier
                      name:(NSString *)name
@@ -124,6 +166,11 @@ static NSString * const KyoTokLiquidSuiteExpandedKey = @"KyoTok.liquidSuite.expa
 @end
 
 @implementation KyoTokAvatarShapeOption
+@synthesize name = _name;
+
+- (NSString *)name {
+    return KyoTokTr(_name);
+}
 
 + (instancetype)shapeWithID:(NSString *)identifier
                        name:(NSString *)name {
@@ -136,6 +183,11 @@ static NSString * const KyoTokLiquidSuiteExpandedKey = @"KyoTok.liquidSuite.expa
 @end
 
 @implementation KyoTokAppIconOption
+@synthesize name = _name;
+
+- (NSString *)name {
+    return KyoTokTr(_name);
+}
 
 + (instancetype)iconWithID:(NSString *)identifier
                       name:(NSString *)name
@@ -152,6 +204,11 @@ static NSString * const KyoTokLiquidSuiteExpandedKey = @"KyoTok.liquidSuite.expa
 @end
 
 @implementation KyoTokProfileEffectOption
+@synthesize name = _name;
+
+- (NSString *)name {
+    return KyoTokTr(_name);
+}
 
 + (instancetype)effectWithID:(NSString *)identifier
                         name:(NSString *)name
@@ -421,6 +478,12 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                     title:@"Лайки на репостах"
                                  subtitle:@"Реакции на чужие репосты в пузыре"
                                    symbol:@"heart.circle"
+                             defaultValue:YES],
+            [KyoTokSettingItem itemWithID:@"repost_interact"
+                                sectionID:@"reposts"
+                                    title:@"Комменты и лайки репостов"
+                                 subtitle:@"A/B флаг ответов, лайков и @упоминаний"
+                                   symbol:@"heart.text.square"
                              defaultValue:YES],
             [KyoTokSettingItem itemWithID:@"own_repost"
                                 sectionID:@"reposts"
@@ -1259,11 +1322,11 @@ static NSString *KyoTokTodayDateKey(void) {
 + (NSString *)streakSummary {
     if ([[self streakMode] isEqualToString:@"sticker"] && [self streakStickerID].length > 0) {
         NSString *name = [self streakStickerName];
-        return name.length > 0 ? name : @"Стикер";
+        return name.length > 0 ? name : KyoTokL(@"Стикер", @"Sticker");
     }
     NSString *emoji = [self streakEmoji];
     if ([emoji isEqualToString:@"🔥"]) {
-        return @"🔥 Огонь";
+        return KyoTokL(@"🔥 Огонь", @"🔥 Fire");
     }
     return emoji;
 }
@@ -1590,7 +1653,7 @@ static void KyoTokPostTabGlassChange(NSString *key) {
 + (NSString *)tabGlassSummary {
     NSString *styleName = [[self tabGlassStyle] isEqualToString:@"clear"] ? @"Clear" : @"Tinted";
     if ([self tabGlassPillEnabled]) {
-        return [NSString stringWithFormat:@"%@ · Пилюля", styleName];
+        return [NSString stringWithFormat:@"%@ · %@", styleName, KyoTokL(@"Пилюля", @"Pill")];
     }
     return styleName;
 }
@@ -1643,6 +1706,43 @@ static void KyoTokPostTabGlassChange(NSString *key) {
                                                           object:nil
                                                         userInfo:@{ KyoTokChangedSettingKey: @"quick_ids" }];
     });
+}
+
+static NSString *KyoTokCachedLanguageCode = nil;
+
++ (NSString *)languageCode {
+    @synchronized(self) {
+        if (!KyoTokCachedLanguageCode) {
+            NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokLanguageDefaultsKey];
+            KyoTokCachedLanguageCode = [stored isEqualToString:@"ru"] ? @"ru" : @"en";
+        }
+        return KyoTokCachedLanguageCode;
+    }
+}
+
++ (void)setLanguageCode:(NSString *)code {
+    NSString *normalized = [code isEqualToString:@"ru"] ? @"ru" : @"en";
+    @synchronized(self) {
+        KyoTokCachedLanguageCode = normalized;
+        [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokLanguageDefaultsKey];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"language" }];
+    });
+}
+
++ (BOOL)isRussianLanguage {
+    return [[self languageCode] isEqualToString:@"ru"];
+}
+
++ (BOOL)hasCompletedOnboarding {
+    return [NSUserDefaults.standardUserDefaults boolForKey:KyoTokOnboardingCompletedKey];
+}
+
++ (void)setHasCompletedOnboarding:(BOOL)completed {
+    [NSUserDefaults.standardUserDefaults setBool:completed forKey:KyoTokOnboardingCompletedKey];
 }
 
 + (void)resetAll {

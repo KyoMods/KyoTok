@@ -67,6 +67,17 @@
 @interface TTKABTest : NSObject
 + (long long)enableCommentRepost;
 + (BOOL)commentRepostEnabledAnyMode;
++ (BOOL)fwtfRepostInteractionEnabled;
++ (BOOL)friendsV3EnableRepostCommentInput;
++ (BOOL)friendsTabRepostMixInteractionEnable;
+@end
+
+@interface KyoTokRepostPublicInteractExp : NSObject
++ (BOOL)enableQuickEmojiBar;
++ (BOOL)enableReplyMention;
++ (BOOL)enableZeroReplyGuide;
++ (BOOL)enablePanelSwipeDismiss;
++ (BOOL)enableNoticeQuickAction;
 @end
 
 @interface TTKVisualSearchFullSizeElement : NSObject

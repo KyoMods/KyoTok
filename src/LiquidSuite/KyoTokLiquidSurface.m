@@ -39,8 +39,23 @@ id KyoTokLiquidSuiteOverrideForABKey(NSString *key) {
         [KyoTokSettings boolForKey:@"repost_long_press_like"]) {
         return @1;
     }
-    if ([key isEqualToString:@"repost_support_digg"] && [KyoTokSettings boolForKey:@"repost_digg"]) {
+    if ([key isEqualToString:@"repost_support_digg"] &&
+        ([KyoTokSettings boolForKey:@"repost_digg"] || [KyoTokSettings boolForKey:@"repost_interact"])) {
         return @1;
+    }
+    if ([KyoTokSettings boolForKey:@"repost_interact"]) {
+        if ([key isEqualToString:@"repost_support_reply"] ||
+            [key isEqualToString:@"repost_double_reply"] ||
+            [key isEqualToString:@"repost_reply_mention"] ||
+            [key isEqualToString:@"repost_public_interact"] ||
+            [key isEqualToString:@"tt_comment_repost_interaction"] ||
+            [key isEqualToString:@"friends_v3_repost_comment_input_enable"] ||
+            [key isEqualToString:@"friends_tab_repost_mix_interaction_enable"] ||
+            [key isEqualToString:@"friends_v3_enable_repost_interactive_info"] ||
+            [key isEqualToString:@"repost_panel_quick_reply"] ||
+            [key isEqualToString:@"repost_quick_reply"]) {
+            return @1;
+        }
     }
     if ([key isEqualToString:@"tt_repost_feed_filter_non_following"] &&
         [KyoTokSettings boolForKey:@"repost_filter_non_following"]) {
@@ -50,10 +65,10 @@ id KyoTokLiquidSuiteOverrideForABKey(NSString *key) {
         [KyoTokSettings boolForKey:@"repost_hide_dm_tag"]) {
         return @1;
     }
-    // Only enable the safe non-interaction branch of comment reposts.
+    // Only disable repost_support_reply under comment_repost when repost_interact is OFF.
     if ([KyoTokSettings boolForKey:@"comment_repost"]) {
         if ([key isEqualToString:@"tt_comment_repost"]) return @1;
-        if ([key isEqualToString:@"repost_support_reply"]) return @0;
+        if ([key isEqualToString:@"repost_support_reply"] && ![KyoTokSettings boolForKey:@"repost_interact"]) return @0;
     }
 
     // Disable stacked video cards in DMs when requested.

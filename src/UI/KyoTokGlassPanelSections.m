@@ -136,7 +136,7 @@
 
     NSArray<NSString *> *quickIDs = [KyoTokSettings quickSettingIDs];
     if (quickIDs.count > 0) {
-        [self addGroupHeader:@"Быстрые настройки"];
+        [self addGroupHeader:KyoTokL(@"Быстрые настройки", @"Quick Settings")];
         NSMutableArray<KyoTokSettingItem *> *quickItems = [NSMutableArray arrayWithCapacity:quickIDs.count];
         for (NSString *identifier in quickIDs) {
             KyoTokSettingItem *item = [KyoTokSettings itemForID:identifier];
@@ -146,16 +146,16 @@
         [self addSpacer:KyoTokSpaceXL];
     }
 
-    [self addSectionGroupWithTitle:@"Основное"
+    [self addSectionGroupWithTitle:KyoTokL(@"Основное", @"Core")
                         sectionIDs:@[ @"feed", @"reposts", @"download", @"player", @"privacy" ]];
     [self addSpacer:KyoTokSpaceXL];
 
-    [self addSectionGroupWithTitle:@"Настройка"
+    [self addSectionGroupWithTitle:KyoTokL(@"Настройка", @"Customize")
                         sectionIDs:@[ @"appearance", @"system", @"experimental" ]];
     [self addSpacer:KyoTokSpaceLG];
 
     UILabel *footer = [[UILabel alloc] initWithFrame:CGRectZero];
-    footer.text = [NSString stringWithFormat:@"TikTok 48.2.0 · %lu функций",
+    footer.text = [NSString stringWithFormat:KyoTokL(@"TikTok 48.3.0 · %lu функций", @"TikTok 48.3.0 · %lu features"),
                    (unsigned long)[KyoTokSettings allItems].count];
     footer.font = [UIFont monospacedDigitSystemFontOfSize:12.0 weight:UIFontWeightRegular];
     footer.textColor = KyoTokTextMuted();
@@ -226,6 +226,8 @@
         [self addAccentPickerCard];
     } else if ([sectionID isEqualToString:@"system"]) {
         [self addSpacer:KyoTokSpaceLG];
+        [self addLanguageCard];
+        [self addSpacer:KyoTokSpaceMD];
         [self addSystemActionsCard];
     } else if ([sectionID isEqualToString:@"experimental"]) {
         [self addSpacer:KyoTokSpaceLG];
@@ -258,9 +260,9 @@
     header.pressedScale = 0.985;
     header.isAccessibilityElement = YES;
     header.accessibilityLabel = masterItem ? masterItem.title : @"Liquid Glass TikTok";
-    header.accessibilityValue = [NSString stringWithFormat:@"%lu из %lu, %@",
+    header.accessibilityValue = [NSString stringWithFormat:KyoTokL(@"%lu из %lu, %@", @"%lu of %lu, %@"),
                                  (unsigned long)activeCount, (unsigned long)subItems.count,
-                                 expanded ? @"развёрнуто" : @"свёрнуто"];
+                                 expanded ? KyoTokL(@"развёрнуто", @"expanded") : KyoTokL(@"свёрнуто", @"collapsed")];
     header.accessibilityTraits = UIAccessibilityTraitButton;
     [header addTarget:self action:@selector(handleLiquidSuiteExpandTap) forControlEvents:UIControlEventTouchUpInside];
 
@@ -281,9 +283,9 @@
     titleLbl.userInteractionEnabled = NO;
 
     UILabel *subLbl = [[UILabel alloc] initWithFrame:CGRectZero];
-    subLbl.text = [NSString stringWithFormat:@"%lu/%lu модулей · нажми, чтобы %@",
+    subLbl.text = [NSString stringWithFormat:KyoTokL(@"%lu/%lu модулей · нажми, чтобы %@", @"%lu/%lu modules · tap to %@"),
                    (unsigned long)activeCount, (unsigned long)subItems.count,
-                   expanded ? @"свернуть" : @"выбрать"];
+                   expanded ? KyoTokL(@"свернуть", @"collapse") : KyoTokL(@"выбрать", @"choose")];
     subLbl.font = [UIFont monospacedDigitSystemFontOfSize:12.0 weight:UIFontWeightRegular];
     subLbl.textColor = masterOn ? accent : KyoTokTextSecondary();
     subLbl.userInteractionEnabled = NO;
@@ -383,8 +385,8 @@
 - (void)addTabGlassEntryCard {
     BOOL glassOn = [KyoTokSettings boolForKey:@"liquid_glass_tabbar"];
     KyoTokNavRow *row = [[KyoTokNavRow alloc] initWithSymbol:@"slider.horizontal.2.square"
-                                                       title:@"Настройка стекла дока"
-                                                    subtitle:@"Стиль, пилюля, тинт, радиус и тень"
+                                                       title:KyoTokL(@"Настройка стекла дока", @"Dock Glass Settings")
+                                                    subtitle:KyoTokL(@"Стиль, пилюля, тинт, радиус и тень", @"Style, pill, tint, radius & shadow")
                                                        value:[KyoTokSettings tabGlassSummary]
                                                  valueActive:glassOn
                                               trailingSymbol:@"chevron.right"
@@ -544,13 +546,13 @@
 - (void)buildTabGlassConfiguratorScreen {
     UIView *headerWrap = [[UIView alloc] initWithFrame:CGRectZero];
     UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    titleLabel.text = @"Стекло дока";
+    titleLabel.text = KyoTokL(@"Стекло дока", @"Dock Glass");
     titleLabel.font = KyoTokRoundedFont(26.0, UIFontWeightBold);
     titleLabel.textColor = KyoTokTextPrimary();
     titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
 
     UILabel *subtitleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    subtitleLabel.text = @"Изменения сразу применяются к нижнему бару";
+    subtitleLabel.text = KyoTokL(@"Изменения сразу применяются к нижнему бару", @"Changes apply live to the bottom tab bar");
     subtitleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightRegular];
     subtitleLabel.textColor = KyoTokTextSecondary();
     subtitleLabel.numberOfLines = 0;
@@ -573,11 +575,11 @@
         UIColor *accent = KyoTokAccentColor();
         UIView *bannerRow = [[UIView alloc] initWithFrame:CGRectZero];
         UILabel *t = [[UILabel alloc] initWithFrame:CGRectZero];
-        t.text = @"Liquid Glass выключен";
+        t.text = KyoTokL(@"Liquid Glass выключен", @"Liquid Glass is off");
         t.font = [UIFont systemFontOfSize:14.5 weight:UIFontWeightSemibold];
         t.textColor = KyoTokTextPrimary();
         UILabel *sub = [[UILabel alloc] initWithFrame:CGRectZero];
-        sub.text = @"Включи, чтобы увидеть стиль на баре TikTok";
+        sub.text = KyoTokL(@"Включи, чтобы увидеть стиль на баре TikTok", @"Enable to preview on the TikTok tab bar");
         sub.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightRegular];
         sub.textColor = KyoTokTextSecondary();
         sub.numberOfLines = 0;
@@ -590,7 +592,7 @@
         UIButtonConfiguration *enableCfg = [UIButtonConfiguration plainButtonConfiguration];
         enableCfg.contentInsets = NSDirectionalEdgeInsetsMake(7.0, 12.0, 7.0, 12.0);
         enableCfg.baseForegroundColor = KyoTokInkOnAccent(accent);
-        enableCfg.title = @"Включить";
+        enableCfg.title = KyoTokL(@"Включить", @"Enable");
         enableCfg.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *incoming) {
             NSMutableDictionary *attrs = [incoming mutableCopy];
             attrs[NSFontAttributeName] = [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
@@ -633,14 +635,14 @@
     matStack.translatesAutoresizingMaskIntoConstraints = NO;
     [matCard addSubview:matStack];
     NSInteger styleIdx = [[KyoTokSettings tabGlassStyle] isEqualToString:@"clear"] ? 1 : 0;
-    [matStack addArrangedSubview:[self buildChipSelectorWithTitle:@"Материал"
+    [matStack addArrangedSubview:[self buildChipSelectorWithTitle:KyoTokL(@"Материал", @"Material")
                                                           labels:@[ @"Tinted", @"Clear" ]
                                                    selectedIndex:styleIdx
                                                           action:@selector(handleTabGlassStyleTap:)]];
     NSString *theme = [KyoTokSettings tabGlassTheme];
     NSInteger themeIdx = [theme isEqualToString:@"dark"] ? 1 : ([theme isEqualToString:@"light"] ? 2 : 0);
-    [matStack addArrangedSubview:[self buildChipSelectorWithTitle:@"Тема"
-                                                          labels:@[ @"Авто", @"Тёмная", @"Светлая" ]
+    [matStack addArrangedSubview:[self buildChipSelectorWithTitle:KyoTokL(@"Тема", @"Theme")
+                                                          labels:@[ KyoTokL(@"Авто", @"Auto"), KyoTokL(@"Тёмная", @"Dark"), KyoTokL(@"Светлая", @"Light") ]
                                                    selectedIndex:themeIdx
                                                           action:@selector(handleTabGlassThemeTap:)]];
     [NSLayoutConstraint activateConstraints:@[
@@ -654,19 +656,19 @@
 
     // Capsule geometry card.
     double radiusVal = [KyoTokSettings tabGlassRadius];
-    NSString *radiusText = (radiusVal <= 0.5) ? @"Авто" : [NSString stringWithFormat:@"%.0f pt", radiusVal];
+    NSString *radiusText = (radiusVal <= 0.5) ? KyoTokL(@"Авто", @"Auto") : [NSString stringWithFormat:@"%.0f pt", radiusVal];
     UILabel *radLbl = nil;
-    UIView *autoFitRow = [self buildInlineToggleRowWithTitle:@"Автоподгонка"
-                                                    subtitle:@"Обнимает видимые кнопки дока"
+    UIView *autoFitRow = [self buildInlineToggleRowWithTitle:KyoTokL(@"Автоподгонка", @"Auto-Fit")
+                                                    subtitle:KyoTokL(@"Обнимает видимые кнопки дока", @"Hugs visible dock buttons")
                                                         isOn:[KyoTokSettings tabGlassAutoFit]
                                                       action:@selector(handleTabGlassAutoFitChanged:)
                                                showSeparator:YES];
-    UIView *shadowRow = [self buildInlineToggleRowWithTitle:@"Тень под капсулой"
-                                                   subtitle:@"Мягко отделяет стекло от видео"
+    UIView *shadowRow = [self buildInlineToggleRowWithTitle:KyoTokL(@"Тень под капсулой", @"Capsule Shadow")
+                                                   subtitle:KyoTokL(@"Мягко отделяет стекло от видео", @"Softly separates glass from video")
                                                        isOn:[KyoTokSettings tabGlassShadowEnabled]
                                                      action:@selector(handleTabGlassShadowChanged:)
                                               showSeparator:YES];
-    UIView *radiusRow = [self buildInlineSliderRowWithTitle:@"Скругление"
+    UIView *radiusRow = [self buildInlineSliderRowWithTitle:KyoTokL(@"Скругление", @"Corner Radius")
                                                   valueText:radiusText
                                                    valueOut:&radLbl
                                                         min:15.0
@@ -682,12 +684,12 @@
     BOOL pillEnabled = [KyoTokSettings tabGlassPillEnabled];
     double pillAlpha = [KyoTokSettings tabGlassPillAlpha];
     UILabel *pillLbl = nil;
-    UIView *pillRow = [self buildInlineToggleRowWithTitle:@"Пилюля активной вкладки"
-                                                 subtitle:@"Плавное выделение выбранной иконки"
+    UIView *pillRow = [self buildInlineToggleRowWithTitle:KyoTokL(@"Пилюля активной вкладки", @"Active Tab Pill")
+                                                 subtitle:KyoTokL(@"Плавное выделение выбранной иконки", @"Smooth highlight on selected icon")
                                                      isOn:pillEnabled
                                                    action:@selector(handleTabGlassPillChanged:)
                                             showSeparator:YES];
-    UIView *pillAlphaRow = [self buildInlineSliderRowWithTitle:@"Яркость пилюли"
+    UIView *pillAlphaRow = [self buildInlineSliderRowWithTitle:KyoTokL(@"Яркость пилюли", @"Pill Opacity")
                                                      valueText:[NSString stringWithFormat:@"%.0f%%", pillAlpha * 100.0]
                                                       valueOut:&pillLbl
                                                            min:0.08f
@@ -716,7 +718,7 @@
     swWrap.axis = UILayoutConstraintAxisVertical;
     swWrap.spacing = 10.0;
     UILabel *tintTitle = [[UILabel alloc] initWithFrame:CGRectZero];
-    tintTitle.text = @"Тинт стекла";
+    tintTitle.text = KyoTokL(@"Тинт стекла", @"Glass Tint");
     tintTitle.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
     tintTitle.textColor = KyoTokTextSecondary();
     [swWrap addArrangedSubview:tintTitle];
@@ -737,7 +739,7 @@
     UIImageSymbolConfiguration *slashCfg = [UIImageSymbolConfiguration configurationWithPointSize:12.0 weight:UIImageSymbolWeightMedium];
     [noneBtn setImage:[UIImage systemImageNamed:@"circle.slash" withConfiguration:slashCfg] forState:UIControlStateNormal];
     noneBtn.tintColor = KyoTokTextSecondary();
-    noneBtn.accessibilityLabel = @"Без тинта";
+    noneBtn.accessibilityLabel = KyoTokL(@"Без тинта", @"No tint");
     [noneBtn.widthAnchor constraintEqualToConstant:30.0].active = YES;
     [noneBtn.heightAnchor constraintEqualToConstant:30.0].active = YES;
     [noneBtn addTarget:self action:@selector(handleTabGlassTintTap:) forControlEvents:UIControlEventTouchUpInside];
@@ -779,7 +781,7 @@
     [tintOuter addArrangedSubview:swContainer];
 
     UILabel *tintLbl = nil;
-    UIView *tintAlphaRow = [self buildInlineSliderRowWithTitle:@"Плотность тинта"
+    UIView *tintAlphaRow = [self buildInlineSliderRowWithTitle:KyoTokL(@"Плотность тинта", @"Tint Strength")
                                                      valueText:[NSString stringWithFormat:@"%.0f%%", tintAlpha * 100.0]
                                                       valueOut:&tintLbl
                                                            min:0.0f
@@ -806,7 +808,7 @@
     BOOL customized = [KyoTokSettings isTabGlassCustomized];
     UIView *resetRow = [[UIView alloc] initWithFrame:CGRectZero];
     UIButton *resetGlassBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    [resetGlassBtn setTitle:@"Сбросить стиль дока" forState:UIControlStateNormal];
+    [resetGlassBtn setTitle:KyoTokL(@"Сбросить стиль дока", @"Reset Dock Style") forState:UIControlStateNormal];
     UIColor *resetTint = customized
         ? [UIColor colorWithRed:1.0 green:0.38 blue:0.35 alpha:1.0]
         : KyoTokTextMuted();
@@ -819,7 +821,7 @@
     [resetRow addSubview:resetGlassBtn];
 
     UILabel *statusLbl = [[UILabel alloc] initWithFrame:CGRectZero];
-    statusLbl.text = customized ? @"Изменено" : @"По умолчанию";
+    statusLbl.text = customized ? KyoTokL(@"Изменено", @"Custom") : KyoTokL(@"По умолчанию", @"Default");
     statusLbl.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
     statusLbl.textColor = customized ? KyoTokAccentColor() : KyoTokTextMuted();
     statusLbl.translatesAutoresizingMaskIntoConstraints = NO;
@@ -874,7 +876,7 @@
     outer.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:outer];
 
-    [self addPickerCardHeaderWithTitle:@"Скорость по умолчанию"
+    [self addPickerCardHeaderWithTitle:KyoTokL(@"Скорость по умолчанию", @"Default Speed")
                             activeName:[NSString stringWithFormat:@"%.2g×", saved]
                            activeColor:accent
                               toParent:outer];
@@ -916,11 +918,11 @@
 - (void)addPrivacyActionsCard {
     KyoTokRegionOption *active = [KyoTokSettings activeRegionOverride];
     BOOL isCustom = (active != nil);
-    NSString *regionVal = isCustom ? active.code : @"Авто";
+    NSString *regionVal = isCustom ? active.code : KyoTokL(@"Авто", @"Auto");
 
     KyoTokNavRow *regionRow = [[KyoTokNavRow alloc] initWithSymbol:@"globe"
-                                                             title:@"Регион ленты"
-                                                          subtitle:(isCustom ? active.name : @"По умолчанию (системный)")
+                                                             title:KyoTokL(@"Регион ленты", @"Feed Region")
+                                                          subtitle:(isCustom ? active.name : KyoTokL(@"По умолчанию (системный)", @"System default (anti-RU)"))
                                                              value:regionVal
                                                        valueActive:isCustom
                                                     trailingSymbol:@"chevron.right"
@@ -928,8 +930,8 @@
     [regionRow addTarget:self action:@selector(openRegionPicker:) forControlEvents:UIControlEventTouchUpInside];
 
     KyoTokNavRow *streakRow = [[KyoTokNavRow alloc] initWithSymbol:@"flame"
-                                                             title:@"Стик для огоньков"
-                                                          subtitle:@"Эмодзи или стикер из TikTok"
+                                                             title:KyoTokL(@"Стик для огоньков", @"Streak Sticker")
+                                                          subtitle:KyoTokL(@"Эмодзи или стикер из TikTok", @"TikTok fire, custom text or sticker")
                                                              value:[KyoTokSettings streakSummary]
                                                        valueActive:[KyoTokSettings boolForKey:@"auto_streak"]
                                                     trailingSymbol:@"chevron.right"
@@ -938,10 +940,10 @@
 
     NSUInteger sentToday = [KyoTokSettings streakSentTodayCount];
     NSString *sentSub = sentToday > 0
-        ? [NSString stringWithFormat:@"Отправлено сегодня: %lu", (unsigned long)sentToday]
-        : @"Проверить и отправить сейчас";
+        ? [NSString stringWithFormat:KyoTokL(@"Отправлено сегодня: %lu", @"Sent today: %lu"), (unsigned long)sentToday]
+        : KyoTokL(@"Проверить и отправить сейчас", @"Check and send now");
     KyoTokNavRow *renewRow = [[KyoTokNavRow alloc] initWithSymbol:@"paperplane"
-                                                            title:@"Продлить огоньки сейчас"
+                                                            title:KyoTokL(@"Продлить огоньки сейчас", @"Renew Streaks Now")
                                                          subtitle:sentSub
                                                             value:nil
                                                       valueActive:NO
@@ -950,8 +952,8 @@
     [renewRow addTarget:self action:@selector(handleRenewStreaksNowTap) forControlEvents:UIControlEventTouchUpInside];
 
     KyoTokNavRow *readRow = [[KyoTokNavRow alloc] initWithSymbol:@"envelope.open"
-                                                           title:@"Прочитать все чаты"
-                                                        subtitle:@"Снять непрочитанные счётчики"
+                                                           title:KyoTokL(@"Прочитать все чаты", @"Mark All Chats Read")
+                                                        subtitle:KyoTokL(@"Снять непрочитанные счётчики", @"Clear all unread badges")
                                                            value:nil
                                                      valueActive:NO
                                                   trailingSymbol:@"checkmark.circle"
@@ -990,7 +992,7 @@
     outer.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:outer];
 
-    [self addPickerCardHeaderWithTitle:@"Иконка приложения"
+    [self addPickerCardHeaderWithTitle:KyoTokL(@"Иконка приложения", @"App Icon")
                             activeName:active.name
                            activeColor:accent
                               toParent:outer];
@@ -1025,8 +1027,8 @@
             tile.layer.borderWidth = selected ? 1.2 : 0.0;
             tile.layer.borderColor = selected ? [accent colorWithAlphaComponent:0.80].CGColor : nil;
             tile.isAccessibilityElement = YES;
-            tile.accessibilityLabel = [NSString stringWithFormat:@"Иконка %@", opt.name];
-            tile.accessibilityValue = selected ? @"Выбрана" : nil;
+            tile.accessibilityLabel = [NSString stringWithFormat:KyoTokL(@"Иконка %@", @"Icon %@"), opt.name];
+            tile.accessibilityValue = selected ? KyoTokL(@"Выбрана", @"Selected") : nil;
             tile.accessibilityTraits = UIAccessibilityTraitButton;
             [tile.heightAnchor constraintEqualToConstant:74.0].active = YES;
             [tile addTarget:self action:@selector(handleAppIconTileTap:) forControlEvents:UIControlEventTouchUpInside];
@@ -1130,7 +1132,7 @@
     outer.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:outer];
 
-    [self addPickerCardHeaderWithTitle:@"Форма аватарок"
+    [self addPickerCardHeaderWithTitle:KyoTokL(@"Форма аватарок", @"Avatar Shape")
                             activeName:active.name
                            activeColor:accent
                               toParent:outer];
@@ -1256,7 +1258,7 @@
     outer.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:outer];
 
-    [self addPickerCardHeaderWithTitle:@"Питомец"
+    [self addPickerCardHeaderWithTitle:KyoTokL(@"Питомец", @"Pixel Pet")
                             activeName:active.name
                            activeColor:accent
                               toParent:outer];
@@ -1335,7 +1337,7 @@
     outer.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:outer];
 
-    [self addPickerCardHeaderWithTitle:@"Эффект профиля"
+    [self addPickerCardHeaderWithTitle:KyoTokL(@"Эффект профиля", @"Profile Effect")
                             activeName:active.name
                            activeColor:accent
                               toParent:outer];
@@ -1371,8 +1373,8 @@
             tile.layer.borderWidth = selected ? 1.0 : 0.0;
             tile.layer.borderColor = selected ? [accent colorWithAlphaComponent:0.75].CGColor : nil;
             tile.isAccessibilityElement = YES;
-            tile.accessibilityLabel = [NSString stringWithFormat:@"Эффект %@", opt.name];
-            tile.accessibilityValue = selected ? @"Выбрано" : nil;
+            tile.accessibilityLabel = [NSString stringWithFormat:KyoTokL(@"Эффект %@", @"Effect %@"), opt.name];
+            tile.accessibilityValue = selected ? KyoTokL(@"Выбрано", @"Selected") : nil;
             tile.accessibilityTraits = UIAccessibilityTraitButton;
             [tile.heightAnchor constraintEqualToConstant:60.0].active = YES;
             [tile addTarget:self action:@selector(handleProfileEffectTileTap:) forControlEvents:UIControlEventTouchUpInside];
@@ -1431,7 +1433,7 @@
     outer.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:outer];
 
-    [self addPickerCardHeaderWithTitle:@"Акцент"
+    [self addPickerCardHeaderWithTitle:KyoTokL(@"Акцент", @"Accent Color")
                             activeName:active.name
                            activeColor:KyoTokAccentColor()
                               toParent:outer];
@@ -1455,7 +1457,7 @@
             ? [UIColor whiteColor].CGColor
             : [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
         btn.accessibilityLabel = opt.name;
-        btn.accessibilityValue = isSelected ? @"Выбран" : nil;
+        btn.accessibilityValue = isSelected ? KyoTokL(@"Выбран", @"Selected") : nil;
         [btn.widthAnchor constraintEqualToConstant:32.0].active = YES;
         [btn.heightAnchor constraintEqualToConstant:32.0].active = YES;
         if (isSelected) {
@@ -1479,10 +1481,33 @@
     [self.contentStack addArrangedSubview:card];
 }
 
+- (void)addLanguageCard {
+    KyoTokCardView *card = [[KyoTokCardView alloc] initWithFrame:CGRectZero];
+    UIStackView *outer = [[UIStackView alloc] initWithFrame:CGRectZero];
+    outer.axis = UILayoutConstraintAxisVertical;
+    outer.spacing = 10.0;
+    outer.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:outer];
+
+    NSInteger langIdx = [KyoTokSettings isRussianLanguage] ? 1 : 0;
+    [outer addArrangedSubview:[self buildChipSelectorWithTitle:KyoTokL(@"Язык интерфейса", @"Interface Language")
+                                                        labels:@[ @"🇺🇸 English", @"🇷🇺 Русский" ]
+                                                 selectedIndex:langIdx
+                                                        action:@selector(handleLanguageSegmentTap:)]];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [outer.topAnchor constraintEqualToAnchor:card.topAnchor constant:12.0],
+        [outer.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14.0],
+        [outer.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14.0],
+        [outer.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-14.0],
+    ]];
+    [self.contentStack addArrangedSubview:card];
+}
+
 - (void)addSystemActionsCard {
     UIView *infoRow = [[UIView alloc] initWithFrame:CGRectZero];
     UILabel *infoLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    infoLabel.text = [NSString stringWithFormat:@"KyoTok · TikTok 48.2.0 · %lu функций",
+    infoLabel.text = [NSString stringWithFormat:KyoTokL(@"KyoTok · TikTok 48.3.0 · %lu функций", @"KyoTok · TikTok 48.3.0 · %lu features"),
                       (unsigned long)[KyoTokSettings allItems].count];
     infoLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.5 weight:UIFontWeightMedium];
     infoLabel.textColor = KyoTokTextSecondary();
@@ -1505,14 +1530,23 @@
         [sep.heightAnchor constraintEqualToConstant:KyoTokHairline()],
     ]];
 
+    KyoTokNavRow *onboardingRow = [[KyoTokNavRow alloc] initWithSymbol:@"hand.wave"
+                                                                 title:KyoTokL(@"Показать онбординг", @"Show Onboarding")
+                                                              subtitle:KyoTokL(@"Экран приветствия и выбора языка", @"Welcome screen & language setup")
+                                                                 value:nil
+                                                           valueActive:NO
+                                                        trailingSymbol:@"chevron.right"
+                                                         showSeparator:YES];
+    [onboardingRow addTarget:self action:@selector(handleShowOnboardingTap) forControlEvents:UIControlEventTouchUpInside];
+
     UIButton *resetButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [resetButton setTitle:@"Сбросить все настройки" forState:UIControlStateNormal];
+    [resetButton setTitle:KyoTokL(@"Сбросить все настройки", @"Reset All Settings") forState:UIControlStateNormal];
     [resetButton setTitleColor:[UIColor colorWithRed:1.0 green:0.38 blue:0.35 alpha:1.0] forState:UIControlStateNormal];
     resetButton.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
     [resetButton.heightAnchor constraintEqualToConstant:48.0].active = YES;
     [resetButton addTarget:self action:@selector(handleResetTap) forControlEvents:UIControlEventTouchUpInside];
 
-    UIView *card = [self buildGroupCardWithViews:@[ infoRow, resetButton ]];
+    UIView *card = [self buildGroupCardWithViews:@[ infoRow, onboardingRow, resetButton ]];
     [self.contentStack addArrangedSubview:card];
 }
 

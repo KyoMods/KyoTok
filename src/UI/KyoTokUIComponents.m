@@ -360,7 +360,7 @@ CGAffineTransform KyoTokAnchoredStartTransform(UIView *sourceView,
 
 - (void)applyVisualStateForOn:(BOOL)isOn animated:(BOOL)animated {
     UIColor *accent = KyoTokAccentColor();
-    self.accessibilityValue = isOn ? @"Включено" : @"Выключено";
+    self.accessibilityValue = isOn ? KyoTokL(@"Включено", @"On") : KyoTokL(@"Выключено", @"Off");
     void (^updates)(void) = ^{
         self.iconView.tintColor = isOn ? accent : KyoTokTextSecondary();
     };

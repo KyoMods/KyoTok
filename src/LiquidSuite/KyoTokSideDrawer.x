@@ -238,7 +238,7 @@ static void KyoTokClearDrawerLayerFills(CALayer *layer, NSInteger depth) {
         return d;
     };
     _kyoButton.configuration = kyoCfg;
-    _kyoButton.accessibilityLabel = @"Открыть KyoTok";
+    _kyoButton.accessibilityLabel = KyoTokL(@"Открыть KyoTok", @"Open KyoTok");
     [_kyoButton addTarget:self action:@selector(handleKyoTokTap) forControlEvents:UIControlEventTouchUpInside];
     [_leftPillGlass.contentView addSubview:_kyoButton];
 

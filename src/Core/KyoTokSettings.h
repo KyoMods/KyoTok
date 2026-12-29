@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import "KyoTokL10n.h"
 
 extern NSNotificationName const KyoTokSettingsDidChangeNotification;
 extern NSString * const KyoTokChangedSettingKey;
@@ -202,6 +203,13 @@ extern CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) CF_
 
 + (NSArray<NSString *> *)quickSettingIDs;
 + (void)setQuickSettingIDs:(NSArray<NSString *> *)identifiers;
+
+// Language (@"en" default, or @"ru") and first-launch onboarding state.
++ (NSString *)languageCode;
++ (void)setLanguageCode:(NSString *)code;
++ (BOOL)isRussianLanguage;
++ (BOOL)hasCompletedOnboarding;
++ (void)setHasCompletedOnboarding:(BOOL)completed;
 
 + (void)resetAll;
 @end
