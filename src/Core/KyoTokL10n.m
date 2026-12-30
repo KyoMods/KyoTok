@@ -31,7 +31,8 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Язык, запросы оценок и сброс": @"Language, review prompts & reset",
             @"Запросы оценок и сброс": @"Language, review prompts & reset",
             @"Экспериментально": @"Experimental",
-            @"Стеклянный редизайн и опции TikTok 48.3": @"Glass redesign & TikTok 48.3 options",
+            @"Стеклянный редизайн и опции TikTok": @"Glass redesign & TikTok options",
+            @"Стеклянный редизайн и опции TikTok 48.3": @"Glass redesign & TikTok options",
             @"Внутренние переключатели TikTok 48.2": @"Internal TikTok 48.3 switches",
 
             // Feed items

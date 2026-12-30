@@ -377,7 +377,7 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                       symbol:@"gearshape"],
             [KyoTokSectionInfo sectionWithID:@"experimental"
                                        title:@"Экспериментально"
-                                    subtitle:@"Стеклянный редизайн и опции TikTok 48.3"
+                                    subtitle:@"Стеклянный редизайн и опции TikTok"
                                       symbol:@"flask"],
         ];
     });
@@ -1679,6 +1679,30 @@ static NSString *KyoTokCachedLanguageCode = nil;
 
 + (void)setHasCompletedOnboarding:(BOOL)completed {
     [NSUserDefaults.standardUserDefaults setBool:completed forKey:KyoTokOnboardingCompletedKey];
+}
+
++ (NSString *)modVersion {
+    return @"v1";
+}
+
++ (NSString *)tiktokVersion {
+    static NSString *cached;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSDictionary *info = NSBundle.mainBundle.infoDictionary;
+        NSString *shortVer = [info[@"CFBundleShortVersionString"] isKindOfClass:[NSString class]]
+            ? info[@"CFBundleShortVersionString"] : nil;
+        NSString *buildVer = [info[@"CFBundleVersion"] isKindOfClass:[NSString class]]
+            ? info[@"CFBundleVersion"] : nil;
+        if (shortVer.length > 0) {
+            cached = [shortVer copy];
+        } else if (buildVer.length > 0) {
+            cached = [buildVer copy];
+        } else {
+            cached = @"?";
+        }
+    });
+    return cached;
 }
 
 + (void)resetAll {

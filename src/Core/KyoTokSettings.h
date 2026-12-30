@@ -211,5 +211,8 @@ extern CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) CF_
 + (BOOL)hasCompletedOnboarding;
 + (void)setHasCompletedOnboarding:(BOOL)completed;
 
++ (NSString *)modVersion;
++ (NSString *)tiktokVersion;
+
 + (void)resetAll;
 @end

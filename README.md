@@ -9,9 +9,11 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Version-v1-E85A82?style=flat-square" alt="KyoTok v1">
   <img src="https://img.shields.io/badge/iOS-16.0%2B-007AFF?style=flat-square" alt="iOS 16.0 or later">
   <img src="https://img.shields.io/badge/Arch-arm64-111319?style=flat-square" alt="arm64">
   <img src="https://img.shields.io/badge/Theos-Logos%20%28internal%29-369FEA?style=flat-square" alt="Theos / Logos internal">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPLv3-blue?style=flat-square" alt="License: AGPLv3"></a>
 </p>
 
 Packages TikTok with `KyoTok.dylib` injected, sets the app display name to **KyoTok**, makes **Classic** the default primary icon, and keeps the stock TikTok icon selectable as an alternate icon.
@@ -119,3 +121,9 @@ idevicesyslog -m 'KyoTok loaded'
 ```
 
 Sign the unsigned IPA with your own certificate and provisioning profile (e.g. `zsign`, SideStore, AltStore, or Sideloadly) before installing. Keep IPAs, binaries, toolchains, certificates, provisioning profiles, and passwords out of version control.
+
+---
+
+## License
+
+KyoTok is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [LICENSE](LICENSE) for details.

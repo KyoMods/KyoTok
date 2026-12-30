@@ -489,7 +489,7 @@ static inline CGFloat KyoTokRandUnit(void) {
     [self addSubview:_titleLabel];
 
     _versionLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _versionLabel.text = @"48.2";
+    _versionLabel.text = [KyoTokSettings modVersion];
     _versionLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.5 weight:UIFontWeightMedium];
     _versionLabel.textColor = KyoTokTextMuted();
     _versionLabel.textAlignment = NSTextAlignmentRight;

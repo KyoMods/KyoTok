@@ -155,7 +155,9 @@
     [self addSpacer:KyoTokSpaceLG];
 
     UILabel *footer = [[UILabel alloc] initWithFrame:CGRectZero];
-    footer.text = [NSString stringWithFormat:KyoTokL(@"TikTok 48.3.0 · %lu функций", @"TikTok 48.3.0 · %lu features"),
+    footer.text = [NSString stringWithFormat:KyoTokL(@"KyoTok %@ · TikTok %@ · %lu функций", @"KyoTok %@ · TikTok %@ · %lu features"),
+                   [KyoTokSettings modVersion],
+                   [KyoTokSettings tiktokVersion],
                    (unsigned long)[KyoTokSettings allItems].count];
     footer.font = [UIFont monospacedDigitSystemFontOfSize:12.0 weight:UIFontWeightRegular];
     footer.textColor = KyoTokTextMuted();
@@ -1506,7 +1508,9 @@
 - (void)addSystemActionsCard {
     UIView *infoRow = [[UIView alloc] initWithFrame:CGRectZero];
     UILabel *infoLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    infoLabel.text = [NSString stringWithFormat:KyoTokL(@"KyoTok · TikTok 48.3.0 · %lu функций", @"KyoTok · TikTok 48.3.0 · %lu features"),
+    infoLabel.text = [NSString stringWithFormat:KyoTokL(@"KyoTok %@ · TikTok %@ · %lu функций", @"KyoTok %@ · TikTok %@ · %lu features"),
+                      [KyoTokSettings modVersion],
+                      [KyoTokSettings tiktokVersion],
                       (unsigned long)[KyoTokSettings allItems].count];
     infoLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.5 weight:UIFontWeightMedium];
     infoLabel.textColor = KyoTokTextSecondary();
