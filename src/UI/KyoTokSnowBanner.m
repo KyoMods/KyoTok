@@ -501,8 +501,8 @@ static inline CGFloat KyoTokRandUnit(void) {
         [_titleLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:KyoTokSpaceLG],
         [_titleLabel.topAnchor constraintEqualToAnchor:self.topAnchor constant:KyoTokSpaceMD + 2.0],
 
-        [_versionLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-KyoTokSpaceLG],
-        [_versionLabel.firstBaselineAnchor constraintEqualToAnchor:_titleLabel.firstBaselineAnchor],
+        [_versionLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-14.0],
+        [_versionLabel.topAnchor constraintEqualToAnchor:self.topAnchor constant:11.0],
     ]];
 
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleBrushPan:)];
