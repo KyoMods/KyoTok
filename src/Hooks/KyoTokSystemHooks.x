@@ -572,13 +572,11 @@ static inline BOOL KyoTokGlassFloatingPillsOn(void) {
 %hook TTKFeedTopTabUIConfig
 
 + (BOOL)enableThemeAnimationWhenScrollIndexDidChange {
-    if ([KyoTokSettings boolForKey:@"exp_toptab_theme_anim"]) return YES;
-    return %orig;
+    return YES;
 }
 
 + (BOOL)enableThemeChangeAnimationOpt {
-    if ([KyoTokSettings boolForKey:@"exp_toptab_change_opt"]) return YES;
-    return %orig;
+    return YES;
 }
 
 %end
@@ -586,8 +584,7 @@ static inline BOOL KyoTokGlassFloatingPillsOn(void) {
 %hook TTKInboxConfig
 
 + (BOOL)enableBadgeSpeedOptimize {
-    if ([KyoTokSettings boolForKey:@"exp_inbox_badge_opt"]) return YES;
-    return %orig;
+    return YES;
 }
 
 %end

@@ -20,8 +20,7 @@
 %group RepostTextHooks
 %hook TTKCIShareABRepostText
 + (BOOL)addTextEnabled {
-    if ([KyoTokSettings boolForKey:@"repost_add_text"]) return YES;
-    return %orig;
+    return YES;
 }
 %end
 %end
@@ -29,8 +28,7 @@
 %group RepostSelfABHooks
 %hook TTKCIShareABExposeRepostButton
 + (BOOL)enableSelfRepost {
-    if ([KyoTokSettings boolForKey:@"own_repost"] || [KyoTokSettings boolForKey:@"auto_repost_own"]) return YES;
-    return %orig;
+    return YES;
 }
 %end
 %end
@@ -38,12 +36,10 @@
 %group RepostLongPressHooks
 %hook TTKRepostlongPressLikeToRepostConfig
 + (BOOL)enable {
-    if ([KyoTokSettings boolForKey:@"repost_long_press_like"]) return YES;
-    return %orig;
+    return YES;
 }
 + (BOOL)isOnLowDeviceEnabled {
-    if ([KyoTokSettings boolForKey:@"repost_long_press_like"]) return YES;
-    return %orig;
+    return YES;
 }
 %end
 %end
@@ -51,24 +47,22 @@
 %group RepostCommentABHooks
 %hook TTKABTest
 + (long long)enableCommentRepost {
-    if ([KyoTokSettings boolForKey:@"comment_repost"]) return 1;
-    return %orig;
+    return 1;
 }
 + (BOOL)commentRepostEnabledAnyMode {
-    if ([KyoTokSettings boolForKey:@"comment_repost"]) return YES;
-    return %orig;
+    return YES;
 }
 + (BOOL)fwtfRepostInteractionEnabled {
-    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
-    return %orig;
+    return YES;
 }
 + (BOOL)friendsV3EnableRepostCommentInput {
-    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
-    return %orig;
+    return YES;
 }
 + (BOOL)friendsTabRepostMixInteractionEnable {
-    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
-    return %orig;
+    return YES;
+}
++ (BOOL)imWallpaperScrimLayoutCrashFix {
+    return YES;
 }
 %end
 %end
@@ -76,24 +70,19 @@
 %group RepostPublicInteractABHooks
 %hook KyoTokRepostPublicInteractExp
 + (BOOL)enableQuickEmojiBar {
-    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
-    return %orig;
+    return YES;
 }
 + (BOOL)enableReplyMention {
-    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
-    return %orig;
+    return YES;
 }
 + (BOOL)enableZeroReplyGuide {
-    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
-    return %orig;
+    return YES;
 }
 + (BOOL)enablePanelSwipeDismiss {
-    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
-    return %orig;
+    return YES;
 }
 + (BOOL)enableNoticeQuickAction {
-    if ([KyoTokSettings boolForKey:@"repost_interact"]) return YES;
-    return %orig;
+    return YES;
 }
 %end
 %end
@@ -119,8 +108,7 @@ static NSString *KyoTokCurrentUserUID(void) {
 %hook TTKUpvoteConfigImpl
 - (BOOL)canCreateRepostWithAvailabilityCheckerModel:(id)model {
     BOOL origAllowed = %orig(model);
-    BOOL selfRepostEnabled = [KyoTokSettings boolForKey:@"own_repost"] || [KyoTokSettings boolForKey:@"auto_repost_own"];
-    if (origAllowed || !selfRepostEnabled) return origAllowed;
+    if (origAllowed) return YES;
     id aweme = KyoTokSafeValue(model, @"awemeModel");
     id author = KyoTokSafeValue(aweme, @"author");
     id authorUID = KyoTokSafeValue(author, @"userID") ?: KyoTokSafeValue(author, @"uid");
@@ -184,57 +172,6 @@ static NSString *KyoTokCurrentUserUID(void) {
 %end
 
 #pragma mark - Experimental Whole-App Liquid Glass Suite Hooks
-
-%group RepostGlassWhoHooks
-%hook TTKUpvoteBubbleElementWhiteWhoRepostedView
-- (void)layoutSubviews {
-    %orig;
-    KyoTokApplyGlassToRepostBubble(self);
-}
-%end
-%end
-
-%group RepostGlassGuideHooks
-%hook TTKUpvoteBubbleElementWhiteGuideView
-- (void)layoutSubviews {
-    %orig;
-    KyoTokApplyGlassToRepostBubble(self);
-}
-%end
-%end
-
-%group RepostGlassNewStyleHooks
-%hook RepostNewStyleBubbleContentView
-- (void)layoutSubviews {
-    %orig;
-    UIView *pill = [self respondsToSelector:@selector(repostPillButtonView)] ? [self repostPillButtonView] : nil;
-    UIView *guide = [self respondsToSelector:@selector(noteGuideBubbleView)] ? [self noteGuideBubbleView] : nil;
-    BOOL appliedChild = NO;
-    if ([pill isKindOfClass:[UIView class]] &&
-        CGRectGetWidth(pill.bounds) >= 28.0 && CGRectGetHeight(pill.bounds) >= 20.0) {
-        KyoTokApplyGlassToRepostBubble(pill);
-        appliedChild = YES;
-    }
-    if ([guide isKindOfClass:[UIView class]] && guide != pill &&
-        CGRectGetWidth(guide.bounds) >= 28.0 && CGRectGetHeight(guide.bounds) >= 20.0) {
-        KyoTokApplyGlassToRepostBubble(guide);
-        appliedChild = YES;
-    }
-    if (!appliedChild) {
-        KyoTokApplyGlassToRepostBubble((UIView *)self);
-    }
-}
-%end
-%end
-
-%group RepostGlassNoteGuideHooks
-%hook RepostNoteGuideBubbleView
-- (void)layoutSubviews {
-    %orig;
-    KyoTokApplyGlassToRepostBubble(self);
-}
-%end
-%end
 
 %group SuiteCommentsHooks
 %hook TTKCommentPanelViewController
@@ -988,22 +925,6 @@ void KyoTokInitLiquidSuite(void) {
     if (objc_getClass("TTKVisualSearchFullSizeElement") ||
         objc_getClass("TTKVisualSearchTipsContainerView")) {
         %init(CleanPlayerVisualSearchHooks);
-    }
-
-    // Repost bubble glass hooks.
-    if (objc_getClass("TTKUpvoteBubbleElementWhiteWhoRepostedView")) {
-        %init(RepostGlassWhoHooks);
-    }
-    if (objc_getClass("TTKUpvoteBubbleElementWhiteGuideView")) {
-        %init(RepostGlassGuideHooks);
-    }
-    Class newRepostCls = objc_getClass("TikTokRepostImpl.RepostNewStyleBubbleContentView");
-    if (newRepostCls) {
-        %init(RepostGlassNewStyleHooks, RepostNewStyleBubbleContentView = newRepostCls);
-    }
-    Class noteGuideCls = objc_getClass("TikTokRepostImpl.RepostNoteGuideBubbleView");
-    if (noteGuideCls) {
-        %init(RepostGlassNoteGuideHooks, RepostNoteGuideBubbleView = noteGuideCls);
     }
 
     // Whole-app Liquid Glass suite hooks.

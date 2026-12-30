@@ -351,8 +351,7 @@
     if (expanded) {
         for (NSUInteger i = 0; i < subItems.count; i++) {
             KyoTokSettingItem *subItem = subItems[i];
-            BOOL isIndependent = [subItem.identifier isEqualToString:@"lg_reposts"] ||
-                                 [subItem.identifier isEqualToString:@"lg_side_drawer"] ||
+            BOOL isIndependent = [subItem.identifier isEqualToString:@"lg_side_drawer"] ||
                                  ([subItem.identifier isEqualToString:@"lg_panels"] &&
                                   [KyoTokSettings boolForKey:@"exp_glass_panels"]);
             BOOL isOn = [KyoTokSettings boolForKey:subItem.identifier];

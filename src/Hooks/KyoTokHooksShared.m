@@ -472,17 +472,10 @@ void KyoTokHandleSettingChanged(NSString *changed) {
         BOOL on = [KyoTokSettings boolForKey:@"comment_search"];
         [KyoTokGlassPanel showToast:(on ? KyoTokL(@"Поиск по комментариям включён", @"Comment search enabled")
                                         : KyoTokL(@"Поиск по комментариям выключен", @"Comment search disabled"))];
-    } else if ([changed isEqualToString:@"comment_repost"] ||
-               [changed isEqualToString:@"own_repost"] ||
-               [changed isEqualToString:@"repost_add_text"] ||
-               [changed isEqualToString:@"repost_long_press_like"] ||
-               [changed isEqualToString:@"repost_digg"] ||
-               [changed isEqualToString:@"repost_interact"] ||
-               [changed isEqualToString:@"repost_filter_non_following"] ||
+    } else if ([changed isEqualToString:@"repost_filter_non_following"] ||
                [changed isEqualToString:@"repost_hide_dm_tag"]) {
         [KyoTokGlassPanel showToast:KyoTokL(@"Перезапусти TikTok для применения", @"Restart TikTok to apply")];
     } else if ([changed isEqualToString:@"lg_tiktok_master"] ||
-               [changed isEqualToString:@"lg_reposts"] ||
                [changed isEqualToString:@"lg_side_drawer"] ||
                [changed isEqualToString:@"lg_settings_pages"] ||
                [changed isEqualToString:@"lg_feed_rail"] ||

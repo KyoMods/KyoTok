@@ -353,7 +353,7 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                       symbol:@"play.rectangle"],
             [KyoTokSectionInfo sectionWithID:@"reposts"
                                        title:@"Репосты"
-                                    subtitle:@"Текст, долгий лайк, комменты и свои видео"
+                                    subtitle:@"Автоматизация своих видео и фильтры"
                                       symbol:@"arrow.2.squarepath"],
             [KyoTokSectionInfo sectionWithID:@"download"
                                        title:@"Загрузки"
@@ -377,7 +377,7 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                       symbol:@"gearshape"],
             [KyoTokSectionInfo sectionWithID:@"experimental"
                                        title:@"Экспериментально"
-                                    subtitle:@"Внутренние переключатели TikTok 48.2"
+                                    subtitle:@"Стеклянный редизайн и опции TikTok 48.3"
                                       symbol:@"flask"],
         ];
     });
@@ -454,43 +454,7 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                    symbol:@"hand.thumbsdown"
                              defaultValue:NO],
 
-            // Репосты
-            [KyoTokSettingItem itemWithID:@"lg_reposts"
-                                sectionID:@"reposts"
-                                    title:@"Стеклянные репосты"
-                                 subtitle:@"Нативный Liquid Glass на пузыре репостов"
-                                   symbol:@"rectangle.roundedbottom"
-                             defaultValue:YES],
-            [KyoTokSettingItem itemWithID:@"repost_add_text"
-                                sectionID:@"reposts"
-                                    title:@"Текст к репосту"
-                                 subtitle:@"Поле заметки при репосте видео"
-                                   symbol:@"text.bubble"
-                             defaultValue:YES],
-            [KyoTokSettingItem itemWithID:@"repost_long_press_like"
-                                sectionID:@"reposts"
-                                    title:@"Репост долгим лайком"
-                                 subtitle:@"Удержание кнопки лайка для репоста"
-                                   symbol:@"hand.tap"
-                             defaultValue:YES],
-            [KyoTokSettingItem itemWithID:@"repost_digg"
-                                sectionID:@"reposts"
-                                    title:@"Лайки на репостах"
-                                 subtitle:@"Реакции на чужие репосты в пузыре"
-                                   symbol:@"heart.circle"
-                             defaultValue:YES],
-            [KyoTokSettingItem itemWithID:@"repost_interact"
-                                sectionID:@"reposts"
-                                    title:@"Комменты и лайки репостов"
-                                 subtitle:@"A/B флаг ответов, лайков и @упоминаний"
-                                   symbol:@"heart.text.square"
-                             defaultValue:YES],
-            [KyoTokSettingItem itemWithID:@"own_repost"
-                                sectionID:@"reposts"
-                                    title:@"Репост своих видео"
-                                 subtitle:@"Разрешить репостить собственные ролики"
-                                   symbol:@"person.crop.circle.badge.checkmark"
-                             defaultValue:YES],
+            // Репосты (нативные фичи TikTok включены автоматически и скрыты из настроек)
             [KyoTokSettingItem itemWithID:@"auto_repost_own"
                                 sectionID:@"reposts"
                                     title:@"Авторепост своих видео"
@@ -503,12 +467,6 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                  subtitle:@"Автоматически лайкать после публикации"
                                    symbol:@"heart.fill"
                              defaultValue:NO],
-            [KyoTokSettingItem itemWithID:@"comment_repost"
-                                sectionID:@"reposts"
-                                    title:@"Репост комментариев"
-                                 subtitle:@"Пункт «Репост» в меню комментария"
-                                   symbol:@"bubble.left.and.exclamationmark.bubble.right"
-                             defaultValue:YES],
             [KyoTokSettingItem itemWithID:@"repost_filter_non_following"
                                 sectionID:@"reposts"
                                     title:@"Только от подписок"
@@ -688,24 +646,6 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                     title:@"Вибро при свайпе"
                                  subtitle:@"Тактильный отклик в ленте и вкладках"
                                    symbol:@"iphone.radiowaves.left.and.right"
-                             defaultValue:NO],
-            [KyoTokSettingItem itemWithID:@"exp_toptab_theme_anim"
-                                sectionID:@"experimental"
-                                    title:@"Анимация темы вверху"
-                                 subtitle:@"Переход верхней панели при скролле"
-                                   symbol:@"circle.lefthalf.filled"
-                             defaultValue:NO],
-            [KyoTokSettingItem itemWithID:@"exp_toptab_change_opt"
-                                sectionID:@"experimental"
-                                    title:@"Плавная смена темы"
-                                 subtitle:@"Упростить анимацию вкладок сверху"
-                                   symbol:@"square.on.square"
-                             defaultValue:NO],
-            [KyoTokSettingItem itemWithID:@"exp_inbox_badge_opt"
-                                sectionID:@"experimental"
-                                    title:@"Быстрые бейджи"
-                                 subtitle:@"Ускоренное обновление счётчиков чатов"
-                                   symbol:@"app.badge"
                              defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"exp_panel_retrospect"
                                 sectionID:@"experimental"
@@ -1432,17 +1372,13 @@ static NSString *KyoTokTodayDateKey(void) {
 }
 
 + (NSArray<KyoTokSettingItem *> *)liquidSuiteItems {
-    NSMutableArray<KyoTokSettingItem *> *list = [NSMutableArray array];
-    KyoTokSettingItem *repostsItem = [self itemForID:@"lg_reposts"];
-    if (repostsItem) [list addObject:repostsItem];
-    [list addObjectsFromArray:[self itemsForSectionID:@"liquid_suite"]];
-    return [list copy];
+    return [self itemsForSectionID:@"liquid_suite"];
 }
 
 + (BOOL)isLiquidSuiteEnabledForKey:(NSString *)subKey {
     if (!subKey.length) return NO;
     if ([subKey isEqualToString:@"lg_reposts"]) {
-        return [self boolForKey:@"lg_reposts"];
+        return YES;
     }
     if ([subKey isEqualToString:@"lg_side_drawer"]) {
         return [self boolForKey:@"lg_side_drawer"];

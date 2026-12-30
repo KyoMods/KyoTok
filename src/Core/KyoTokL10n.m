@@ -17,6 +17,7 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Лента": @"Feed",
             @"Фильтры, комментарии, числа и даты": @"Filters, comments, numbers & dates",
             @"Репосты": @"Reposts",
+            @"Автоматизация своих видео и фильтры": @"Own-post automation & repost filters",
             @"Текст, долгий лайк, комменты и свои видео": @"Notes, long-press, replies & own posts",
             @"Загрузки": @"Downloads",
             @"Без логотипа и копирование текста": @"Watermark-free saves & text copy",
@@ -30,6 +31,7 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Язык, запросы оценок и сброс": @"Language, review prompts & reset",
             @"Запросы оценок и сброс": @"Language, review prompts & reset",
             @"Экспериментально": @"Experimental",
+            @"Стеклянный редизайн и опции TikTok 48.3": @"Glass redesign & TikTok 48.3 options",
             @"Внутренние переключатели TikTok 48.2": @"Internal TikTok 48.3 switches",
 
             // Feed items

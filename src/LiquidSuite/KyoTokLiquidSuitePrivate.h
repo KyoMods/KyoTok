@@ -70,6 +70,7 @@
 + (BOOL)fwtfRepostInteractionEnabled;
 + (BOOL)friendsV3EnableRepostCommentInput;
 + (BOOL)friendsTabRepostMixInteractionEnable;
++ (BOOL)imWallpaperScrimLayoutCrashFix;
 @end
 
 @interface KyoTokRepostPublicInteractExp : NSObject
@@ -226,7 +227,6 @@ FOUNDATION_EXTERN UIVisualEffectView *KyoTokApplySmokedSheetBackdrop(UIView *hos
                                                                      BOOL lightMode,
                                                                      CGFloat scrimAlpha,
                                                                      BOOL clearHostFill);
-FOUNDATION_EXTERN void KyoTokApplyGlassToRepostBubble(UIView *bubbleView);
 FOUNDATION_EXTERN void KyoTokApplyGlassToSheetVC(UIViewController *vc, NSString *subKey, CGFloat radius);
 FOUNDATION_EXTERN void KyoTokClearScrollAndCellFills(UIView *root, NSInteger depth, BOOL clear);
 

@@ -15,48 +15,72 @@ id KyoTokLiquidSuiteOverrideForABKey(NSString *key) {
         return KyoTokColorFlashConfigJSON;
     }
 
-    // Always-on profile background banner flags.
+    // Always-on profile background banner & left-aligned header flags.
     if ([key isEqualToString:@"profile_enable_bg"] ||
         [key isEqualToString:@"profile_bg_in_allow_list"] ||
-        [key isEqualToString:@"profile_bg_enable_consumption_group"]) {
+        [key isEqualToString:@"profile_bg_enable_consumption_group"] ||
+        [key isEqualToString:@"profile_bg_delete_enable"] ||
+        [key isEqualToString:@"profile_bg_pull_down_zoom_enabled"] ||
+        [key isEqualToString:@"profile_left_align"]) {
         return @1;
     }
 
-    // Always-on profile left-aligned header (cannot be toggled off).
-    if ([key isEqualToString:@"profile_left_align"]) {
+    // Always-on verified native TikTok 48.3 repost features (self-repost, notes,
+    // replies, likes, @mentions, quick reply, comment & audio comment reposts).
+    if ([key isEqualToString:@"enable_self_repost"] ||
+        [key isEqualToString:@"tt_repost_add_text"] ||
+        [key isEqualToString:@"repost_support_digg"] ||
+        [key isEqualToString:@"repost_support_reply"] ||
+        [key isEqualToString:@"repost_double_reply"] ||
+        [key isEqualToString:@"repost_reply_mention"] ||
+        [key isEqualToString:@"repost_public_interact"] ||
+        [key isEqualToString:@"repost_panel_quick_reply"] ||
+        [key isEqualToString:@"repost_quick_reply"] ||
+        [key isEqualToString:@"tt_comment_repost"] ||
+        [key isEqualToString:@"tt_comment_repost_interaction"] ||
+        [key isEqualToString:@"tt_audio_comment_repost"] ||
+        [key isEqualToString:@"tt_comment_repost_support_audio_and_live_photo"] ||
+        [key isEqualToString:@"friends_v3_repost_comment_input_enable"] ||
+        [key isEqualToString:@"friends_tab_repost_mix_interaction_enable"] ||
+        [key isEqualToString:@"friends_v3_enable_repost_interactive_info"]) {
         return @1;
     }
 
-    // Repost suite flags.
-    if ([key isEqualToString:@"enable_self_repost"] &&
-        ([KyoTokSettings boolForKey:@"own_repost"] || [KyoTokSettings boolForKey:@"auto_repost_own"])) {
+    // Always-on verified region-gated Story Notes & Thoughts.
+    if ([key isEqualToString:@"story_note_enable_consumption"] ||
+        [key isEqualToString:@"story_note_enable_publish"] ||
+        [key isEqualToString:@"enable_thought_redesign_consumption"] ||
+        [key isEqualToString:@"enable_thought_redesign_creation"]) {
         return @1;
     }
-    if ([key isEqualToString:@"tt_repost_add_text"] && [KyoTokSettings boolForKey:@"repost_add_text"]) {
+
+    // Always-on verified comment features (Live Photo, photo editing, voice, translate, DM).
+    if ([key isEqualToString:@"comment_enable_live_photo"] ||
+        [key isEqualToString:@"comment_live_photo_enable"] ||
+        [key isEqualToString:@"comment_photo_support_editing"] ||
+        [key isEqualToString:@"comment_photo_support_editing_v2"] ||
+        [key isEqualToString:@"comment_photo_support_editing_v3"] ||
+        [key isEqualToString:@"comment_audio_asr_translate_enable"] ||
+        [key isEqualToString:@"comment_sticker_show"] ||
+        [key isEqualToString:@"enable_comment_auto_translation"] ||
+        [key isEqualToString:@"enable_comment_to_dm"]) {
         return @1;
     }
-    if ([key isEqualToString:@"tt_upvote_long_press_experiment"] &&
-        [KyoTokSettings boolForKey:@"repost_long_press_like"]) {
+    if ([key isEqualToString:@"comment_audio_publish_entry_forbidden"]) {
+        return @0;
+    }
+
+    // Always-on verified DM stability & safe polish flags.
+    if ([key isEqualToString:@"im_voice_message_transcript"] ||
+        [key isEqualToString:@"tt_im_add_nudge"] ||
+        [key isEqualToString:@"tt_im_dm_reaction_haptic_enabled"] ||
+        [key isEqualToString:@"im_wallpaper_scrim_layout_crash_fix"] ||
+        [key isEqualToString:@"im_streak_pet_progress_carryover"] ||
+        [key isEqualToString:@"im_streak_pet_ended_invitation_fix"]) {
         return @1;
     }
-    if ([key isEqualToString:@"repost_support_digg"] &&
-        ([KyoTokSettings boolForKey:@"repost_digg"] || [KyoTokSettings boolForKey:@"repost_interact"])) {
-        return @1;
-    }
-    if ([KyoTokSettings boolForKey:@"repost_interact"]) {
-        if ([key isEqualToString:@"repost_support_reply"] ||
-            [key isEqualToString:@"repost_double_reply"] ||
-            [key isEqualToString:@"repost_reply_mention"] ||
-            [key isEqualToString:@"repost_public_interact"] ||
-            [key isEqualToString:@"tt_comment_repost_interaction"] ||
-            [key isEqualToString:@"friends_v3_repost_comment_input_enable"] ||
-            [key isEqualToString:@"friends_tab_repost_mix_interaction_enable"] ||
-            [key isEqualToString:@"friends_v3_enable_repost_interactive_info"] ||
-            [key isEqualToString:@"repost_panel_quick_reply"] ||
-            [key isEqualToString:@"repost_quick_reply"]) {
-            return @1;
-        }
-    }
+
+    // User-configurable repost filters.
     if ([key isEqualToString:@"tt_repost_feed_filter_non_following"] &&
         [KyoTokSettings boolForKey:@"repost_filter_non_following"]) {
         return @1;
@@ -64,11 +88,6 @@ id KyoTokLiquidSuiteOverrideForABKey(NSString *key) {
     if ([key isEqualToString:@"repost_tag_avoid_dm_shared"] &&
         [KyoTokSettings boolForKey:@"repost_hide_dm_tag"]) {
         return @1;
-    }
-    // Only disable repost_support_reply under comment_repost when repost_interact is OFF.
-    if ([KyoTokSettings boolForKey:@"comment_repost"]) {
-        if ([key isEqualToString:@"tt_comment_repost"]) return @1;
-        if ([key isEqualToString:@"repost_support_reply"] && ![KyoTokSettings boolForKey:@"repost_interact"]) return @0;
     }
 
     // Disable stacked video cards in DMs when requested.
@@ -351,95 +370,6 @@ static UIView *KyoTokFindTopSheetView(UIView *root) {
         [queue addObjectsFromArray:cur.subviews];
     }
     return nil;
-}
-
-static void KyoTokRetintBubbleLabelsAndIcons(UIView *root, UIColor *fg, NSInteger depth) {
-    if (!root || depth > 4) return;
-    if ([root isKindOfClass:[UILabel class]]) {
-        UILabel *lbl = (UILabel *)root;
-        if (!objc_getAssociatedObject(lbl, KyoTokSuiteSavedStyleKey)) {
-            objc_setAssociatedObject(lbl, KyoTokSuiteSavedStyleKey,
-                                     @{ @"tc": lbl.textColor ?: [NSNull null] },
-                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-        lbl.textColor = fg;
-    } else if ([root isKindOfClass:[UIImageView class]]) {
-        UIImageView *iv = (UIImageView *)root;
-        if (iv.bounds.size.width <= 26.0 && iv.bounds.size.height <= 26.0 &&
-            iv.image && iv.image.renderingMode == UIImageRenderingModeAlwaysTemplate) {
-            if (!objc_getAssociatedObject(iv, KyoTokSuiteSavedStyleKey)) {
-                objc_setAssociatedObject(iv, KyoTokSuiteSavedStyleKey,
-                                         @{ @"tint": iv.tintColor ?: [NSNull null] },
-                                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            }
-            iv.tintColor = fg;
-        }
-    }
-    for (UIView *sub in root.subviews) {
-        if (objc_getAssociatedObject(sub, KyoTokSuiteIsGlassTagKey)) continue;
-        KyoTokRetintBubbleLabelsAndIcons(sub, fg, depth + 1);
-    }
-}
-
-static void KyoTokRestoreBubbleLabelsAndIcons(UIView *root, NSInteger depth) {
-    if (!root || depth > 4) return;
-    NSDictionary *snap = objc_getAssociatedObject(root, KyoTokSuiteSavedStyleKey);
-    if (snap) {
-        if ([root isKindOfClass:[UILabel class]] && snap[@"tc"]) {
-            id tc = snap[@"tc"];
-            ((UILabel *)root).textColor = (tc == [NSNull null]) ? nil : tc;
-            objc_setAssociatedObject(root, KyoTokSuiteSavedStyleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        } else if ([root isKindOfClass:[UIImageView class]] && snap[@"tint"]) {
-            id t = snap[@"tint"];
-            ((UIImageView *)root).tintColor = (t == [NSNull null]) ? nil : t;
-            objc_setAssociatedObject(root, KyoTokSuiteSavedStyleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-    }
-    for (UIView *sub in root.subviews) {
-        KyoTokRestoreBubbleLabelsAndIcons(sub, depth + 1);
-    }
-}
-
-void KyoTokApplyGlassToRepostBubble(UIView *bubbleView) {
-    if (![bubbleView isKindOfClass:[UIView class]]) return;
-    BOOL enabled = [KyoTokSettings isLiquidSuiteEnabledForKey:@"lg_reposts"];
-    if (!enabled) {
-        KyoTokRestoreViewStyleIfNeeded(bubbleView);
-        KyoTokRestoreBubbleLabelsAndIcons(bubbleView, 0);
-        return;
-    }
-    CGFloat h = CGRectGetHeight(bubbleView.bounds);
-    CGFloat w = CGRectGetWidth(bubbleView.bounds);
-    if (w < 28.0 || h < 20.0) return;
-
-    // Clear solid white/grey backgrounds inside the bubble so the video shows through real glass.
-    for (UIView *sub in bubbleView.subviews) {
-        if (objc_getAssociatedObject(sub, KyoTokSuiteIsGlassTagKey)) continue;
-        if ([sub isKindOfClass:[UILabel class]] || [sub isKindOfClass:[UIImageView class]] ||
-            [sub isKindOfClass:[UIControl class]]) {
-            continue;
-        }
-        NSString *sn = NSStringFromClass([sub class]);
-        if ([sn containsString:@"Avatar"] || [sn containsString:@"Badge"]) continue;
-        UIColor *bg = sub.backgroundColor;
-        if (bg && CGColorGetAlpha(bg.CGColor) > 0.45 &&
-            CGRectGetWidth(sub.bounds) >= w * 0.55 &&
-            CGRectGetHeight(sub.bounds) >= h * 0.55) {
-            KyoTokSaveViewStyleIfNeeded(sub);
-            sub.backgroundColor = [UIColor clearColor];
-            sub.layer.borderWidth = 0.0;
-        }
-    }
-
-    UIColor *tint = [UIColor colorWithWhite:0.06 alpha:0.26];
-    CACornerMask allCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner |
-                              kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
-    UIVisualEffectView *glass = KyoTokApplyGlassBackdrop(bubbleView, h * 0.5, allCorners, YES, YES, tint, YES);
-    if (glass) {
-        glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-        bubbleView.layer.borderWidth = 0.0;
-    }
-    KyoTokRetintBubbleLabelsAndIcons(bubbleView, [UIColor colorWithWhite:1.0 alpha:0.95], 0);
 }
 
 void KyoTokApplyGlassToSheetVC(UIViewController *vc, NSString *subKey, CGFloat radius) {
