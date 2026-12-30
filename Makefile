@@ -7,6 +7,10 @@ include $(THEOS)/makefiles/common.mk
 LIBRARY_NAME := KyoTok
 KyoTok_FILES := \
 	src/Tweak.x \
+	src/Core/KyoTokRebind.c \
+	src/Core/KyoTokBundleIdentity.x \
+	src/Core/KyoTokKeychainFix.x \
+	src/Core/KyoTokAuthFix.x \
 	src/Core/KyoTokL10n.m \
 	src/Core/KyoTokSettings.m \
 	src/Pet/KyoTokPetSprites.m \
@@ -35,7 +39,7 @@ KyoTok_FILES := \
 	src/Hooks/KyoTokSystemHooks.x \
 	src/Hooks/KyoTokHooks.x
 KyoTok_CFLAGS := -fobjc-arc -Isrc -Isrc/Core -Isrc/Pet -Isrc/UI -Isrc/Hooks -Isrc/LiquidSuite
-KyoTok_FRAMEWORKS := UIKit QuartzCore StoreKit CoreTelephony AVFoundation CoreMedia
+KyoTok_FRAMEWORKS := UIKit QuartzCore StoreKit CoreTelephony AVFoundation CoreMedia Security
 KyoTok_INSTALL := 0
 KyoTok_INSTALL_PATH := @executable_path/Frameworks
 KyoTok_LDFLAGS := -Wl,-install_name,@executable_path/Frameworks/KyoTok.dylib

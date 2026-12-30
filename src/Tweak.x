@@ -5,6 +5,7 @@
 #import "KyoTokHooks.h"
 #import "KyoTokLiquidSuite.h"
 #import "KyoTokUI.h"
+#import "KyoTokAuthFix.h"
 
 @interface AWESettingsContainerVC : UIViewController
 @end
@@ -344,6 +345,9 @@ static void KyoTokInjectSettingsRow(UIViewController *controller) {
 
 %ctor {
     os_log(OS_LOG_DEFAULT, "KyoTok loaded");
+    // Re-signing compatibility first: runtime bundle id spoof + keychain/app-group fallbacks.
+    // Must run before TikTok reads its identity or starts network work.
+    KyoTokInitAuthFix();
     %init(SettingsHooks);
     KyoTokInitFeatureHooks();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
