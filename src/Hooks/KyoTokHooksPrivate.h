@@ -1122,6 +1122,8 @@ FOUNDATION_EXTERN void KyoTokApplyLiveAvatarShapes(void);
 
 FOUNDATION_EXTERN void KyoTokUpdateChatTimestampForCell(AWEIMUserMessageCellView *cell);
 FOUNDATION_EXTERN void KyoTokScheduleAutoStreakCheck(void);
+FOUNDATION_EXTERN void KyoTokApplyLiveNickGradients(void);
+FOUNDATION_EXTERN void KyoTokApplyLiveVisualStreaks(void);
 
 #pragma mark - Domain hook initializers
 
@@ -1133,3 +1135,5 @@ FOUNDATION_EXTERN void KyoTokInitCommentHooks(void);
 FOUNDATION_EXTERN void KyoTokInitCameraHooks(void);
 FOUNDATION_EXTERN void KyoTokInitVisualHooks(void);
 FOUNDATION_EXTERN void KyoTokInitSystemHooks(void);
+FOUNDATION_EXTERN void KyoTokInitNickGradientHooks(void);
+FOUNDATION_EXTERN void KyoTokInitStreakVisualHooks(void);

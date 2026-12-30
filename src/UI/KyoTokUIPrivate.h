@@ -224,11 +224,15 @@ FOUNDATION_EXTERN CGAffineTransform KyoTokAnchoredStartTransform(UIView *sourceV
 - (void)openRegionPicker:(UIView *)sender;
 - (void)openStreakStickerPicker:(UIView *)sender;
 - (void)handleRenewStreaksNowTap;
+- (void)handleVisualStreakDaysTap:(UIButton *)sender;
+- (void)handleVisualStreakModeTap:(UIButton *)sender;
 - (void)handleMarkAllReadTap;
 - (void)handleAvatarShapeTap:(UIControl *)sender;
 - (void)handleAppIconTileTap:(UIControl *)sender;
 - (void)handlePetTileTap:(UIControl *)sender;
 - (void)handleProfileEffectTileTap:(UIControl *)sender;
+- (void)handleNickGradientTileTap:(UIControl *)sender;
+- (void)handleNickGradientScopeTap:(UIButton *)sender;
 - (void)handleAccentSwatchTap:(UIButton *)sender;
 - (void)handleLanguageSegmentTap:(UIButton *)sender;
 - (void)handleShowOnboardingTap;

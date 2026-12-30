@@ -349,6 +349,8 @@ void KyoTokApplyLiveVisualSettings(void) {
     }
 
     KyoTokApplyLiveAvatarShapes();
+    KyoTokApplyLiveNickGradients();
+    KyoTokApplyLiveVisualStreaks();
 
     for (AWEIMUserMessageCellView *chatCell in [KyoTokActiveChatCells() allObjects]) {
         KyoTokUpdateChatTimestampForCell(chatCell);
@@ -464,6 +466,21 @@ void KyoTokHandleSettingChanged(NSString *changed) {
     } else if ([changed isEqualToString:@"profile_effect"]) {
         KyoTokProfileEffectOption *eff = [KyoTokSettings activeProfileEffectOption];
         [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Эффект профиля: %@", @"Profile Effect: %@"), eff.name]];
+    } else if ([changed isEqualToString:@"nick_gradient"] ||
+               [changed isEqualToString:@"nick_gradient_preset"] ||
+               [changed isEqualToString:@"nick_gradient_scope"]) {
+        KyoTokApplyLiveNickGradients();
+        if ([changed isEqualToString:@"nick_gradient_preset"]) {
+            KyoTokNickGradientOption *grad = [KyoTokSettings activeNickGradientOption];
+            [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Градиент: %@", @"Gradient: %@"), grad.name]];
+        }
+    } else if ([changed isEqualToString:@"visual_streaks"] ||
+               [changed isEqualToString:@"visual_streak_days"] ||
+               [changed isEqualToString:@"visual_streak_mode"]) {
+        KyoTokApplyLiveVisualStreaks();
+        if ([changed isEqualToString:@"visual_streak_days"]) {
+            [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"🔥 Визуальные огоньки: %ld дн.", @"🔥 Visual Streaks: %ld days"), (long)[KyoTokSettings visualStreakDays]]];
+        }
     } else if ([changed isEqualToString:@"show_disliked_comments"]) {
         BOOL on = [KyoTokSettings boolForKey:@"show_disliked_comments"];
         [KyoTokGlassPanel showToast:(on ? KyoTokL(@"Скрытые комментарии показаны", @"Disliked comments shown")

@@ -1,4 +1,5 @@
 #import "KyoTokUIPrivate.h"
+#import <objc/runtime.h>
 
 @implementation KyoTokGlassPanel (Sections)
 
@@ -212,11 +213,15 @@
         [self addSpeedSelectorCard];
     } else if ([sectionID isEqualToString:@"privacy"]) {
         [self addSpacer:KyoTokSpaceLG];
+        [self addVisualStreaksCard];
+        [self addSpacer:KyoTokSpaceMD];
         [self addPrivacyActionsCard];
     } else if ([sectionID isEqualToString:@"appearance"]) {
         [self addSpacer:KyoTokSpaceMD];
         [self addTabGlassEntryCard];
         [self addSpacer:KyoTokSpaceLG];
+        [self addNickGradientPickerCard];
+        [self addSpacer:KyoTokSpaceMD];
         [self addAppIconPickerCard];
         [self addSpacer:KyoTokSpaceMD];
         [self addAvatarShapePickerCard];
@@ -906,6 +911,270 @@
         [chipRow addArrangedSubview:btn];
     }
     [outer addArrangedSubview:chipRow];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [outer.topAnchor constraintEqualToAnchor:card.topAnchor constant:12.0],
+        [outer.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:12.0],
+        [outer.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-12.0],
+        [outer.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12.0],
+    ]];
+    [self.contentStack addArrangedSubview:card];
+}
+
+static UIColor *KyoTokUIColorFromHex(uint32_t hex) {
+    return [UIColor colorWithRed:(CGFloat)((hex >> 16) & 0xFF) / 255.0
+                           green:(CGFloat)((hex >> 8) & 0xFF) / 255.0
+                            blue:(CGFloat)(hex & 0xFF) / 255.0
+                           alpha:1.0];
+}
+
+static UIColor *KyoTokVisualStreakBadgeColor(NSInteger days) {
+    if (days >= 200) return KyoTokUIColorFromHex(0xA656FF);
+    if (days >= 100) return KyoTokUIColorFromHex(0xFD21F6);
+    if (days >= 30)  return KyoTokUIColorFromHex(0xFF3054);
+    if (days >= 10)  return KyoTokUIColorFromHex(0xFF480F);
+    return KyoTokUIColorFromHex(0xFF6613);
+}
+
+static UIImage *KyoTokGradientBarImage(NSArray<NSNumber *> *hexColors, CGSize size) {
+    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat defaultFormat];
+    fmt.opaque = NO;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:fmt];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        NSMutableArray *colors = [NSMutableArray arrayWithCapacity:hexColors.count];
+        for (NSNumber *n in hexColors) {
+            [colors addObject:(__bridge id)KyoTokUIColorFromHex((uint32_t)n.unsignedLongLongValue).CGColor];
+        }
+        if (colors.count == 1) [colors addObject:colors.firstObject];
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        CGGradientRef grad = CGGradientCreateWithColors(cs, (__bridge CFArrayRef)colors, NULL);
+        CGColorSpaceRelease(cs);
+        if (!grad) return;
+        CGContextDrawLinearGradient(ctx.CGContext, grad,
+                                    CGPointMake(0.0, 0.0),
+                                    CGPointMake(size.width, 0.0),
+                                    kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+        CGGradientRelease(grad);
+    }];
+}
+
+static NSString *KyoTokPreviewDisplayName(void) {
+    Class svcCls = objc_getClass("AWEUserService");
+    SEL sharedSel = NSSelectorFromString(@"sharedService");
+    SEL userSel = NSSelectorFromString(@"currentLoginUser");
+    if (svcCls && [svcCls respondsToSelector:sharedSel]) {
+        @try {
+            id svc = ((id (*)(id, SEL))[svcCls methodForSelector:sharedSel])(svcCls, sharedSel);
+            if (svc && [svc respondsToSelector:userSel]) {
+                id me = ((id (*)(id, SEL))[svc methodForSelector:userSel])(svc, userSel);
+                if (me && [me respondsToSelector:NSSelectorFromString(@"nickname")]) {
+                    id nick = [me valueForKey:@"nickname"];
+                    if ([nick isKindOfClass:[NSString class]] && [(NSString *)nick length] > 0) {
+                        return (NSString *)nick;
+                    }
+                }
+            }
+        } @catch (__unused NSException *ex) {}
+    }
+    return @"@kyotok";
+}
+
+- (void)addVisualStreaksCard {
+    NSInteger days = [KyoTokSettings visualStreakDays];
+    UIColor *levelColor = KyoTokVisualStreakBadgeColor(days);
+    BOOL enabled = [KyoTokSettings boolForKey:@"visual_streaks"];
+    NSString *mode = [KyoTokSettings visualStreakMode];
+
+    KyoTokCardView *card = [[KyoTokCardView alloc] initWithFrame:CGRectZero];
+    UIStackView *outer = [[UIStackView alloc] initWithFrame:CGRectZero];
+    outer.axis = UILayoutConstraintAxisVertical;
+    outer.spacing = 10.0;
+    outer.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:outer];
+
+    [self addPickerCardHeaderWithTitle:KyoTokL(@"Визуальные огоньки", @"Visual Streaks")
+                            activeName:[NSString stringWithFormat:@"🔥 %ld", (long)days]
+                           activeColor:(enabled ? levelColor : KyoTokTextSecondary())
+                              toParent:outer];
+
+    NSArray<NSNumber *> *presets = @[ @7, @30, @100, @365, @999 ];
+    UIStackView *chipRow = [[UIStackView alloc] initWithFrame:CGRectZero];
+    chipRow.axis = UILayoutConstraintAxisHorizontal;
+    chipRow.spacing = 6.0;
+    chipRow.distribution = UIStackViewDistributionFillEqually;
+
+    BOOL matchedPreset = NO;
+    for (NSUInteger i = 0; i < presets.count; i++) {
+        NSInteger p = presets[i].integerValue;
+        BOOL active = (days == p);
+        if (active) matchedPreset = YES;
+        KyoTokSpringButton *btn = [KyoTokSpringButton buttonWithType:UIButtonTypeCustom];
+        btn.tag = (NSInteger)i;
+        btn.layer.cornerCurve = kCACornerCurveContinuous;
+        btn.layer.cornerRadius = 10.0;
+        btn.backgroundColor = active ? levelColor : [UIColor colorWithWhite:1.0 alpha:0.08];
+        [btn setTitle:[NSString stringWithFormat:@"%ld", (long)p] forState:UIControlStateNormal];
+        [btn setTitleColor:(active ? KyoTokInkOnAccent(levelColor) : KyoTokTextPrimary()) forState:UIControlStateNormal];
+        btn.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.5
+                                                               weight:(active ? UIFontWeightBold : UIFontWeightMedium)];
+        [btn.heightAnchor constraintEqualToConstant:34.0].active = YES;
+        [btn addTarget:self action:@selector(handleVisualStreakDaysTap:) forControlEvents:UIControlEventTouchUpInside];
+        [chipRow addArrangedSubview:btn];
+    }
+    KyoTokSpringButton *customBtn = [KyoTokSpringButton buttonWithType:UIButtonTypeCustom];
+    customBtn.tag = 99;
+    customBtn.layer.cornerCurve = kCACornerCurveContinuous;
+    customBtn.layer.cornerRadius = 10.0;
+    customBtn.backgroundColor = !matchedPreset ? levelColor : [UIColor colorWithWhite:1.0 alpha:0.08];
+    [customBtn setTitle:(!matchedPreset ? [NSString stringWithFormat:@"%ld", (long)days] : @"…")
+               forState:UIControlStateNormal];
+    [customBtn setTitleColor:(!matchedPreset ? KyoTokInkOnAccent(levelColor) : KyoTokTextPrimary())
+                    forState:UIControlStateNormal];
+    customBtn.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    [customBtn.heightAnchor constraintEqualToConstant:34.0].active = YES;
+    [customBtn addTarget:self action:@selector(handleVisualStreakDaysTap:) forControlEvents:UIControlEventTouchUpInside];
+    [chipRow addArrangedSubview:customBtn];
+    [outer addArrangedSubview:chipRow];
+
+    NSInteger modeIdx = [mode isEqualToString:@"existing"] ? 1 : 0;
+    [outer addArrangedSubview:[self buildChipSelectorWithTitle:KyoTokL(@"Отображение", @"Display Mode")
+                                                        labels:@[ KyoTokL(@"Все чаты", @"All Chats"),
+                                                                  KyoTokL(@"Только активные", @"Existing Only") ]
+                                                 selectedIndex:modeIdx
+                                                        action:@selector(handleVisualStreakModeTap:)]];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [outer.topAnchor constraintEqualToAnchor:card.topAnchor constant:12.0],
+        [outer.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:12.0],
+        [outer.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-12.0],
+        [outer.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12.0],
+    ]];
+    [self.contentStack addArrangedSubview:card];
+}
+
+- (void)addNickGradientPickerCard {
+    KyoTokNickGradientOption *active = [KyoTokSettings activeNickGradientOption];
+    NSArray<KyoTokNickGradientOption *> *presets = [KyoTokSettings allNickGradients];
+    BOOL enabled = [KyoTokSettings boolForKey:@"nick_gradient"];
+    NSString *scope = [KyoTokSettings nickGradientScope];
+    UIColor *accent = KyoTokAccentColor();
+    UIColor *activeTint = KyoTokUIColorFromHex((uint32_t)active.hexColors.firstObject.unsignedLongLongValue);
+
+    KyoTokCardView *card = [[KyoTokCardView alloc] initWithFrame:CGRectZero];
+    UIStackView *outer = [[UIStackView alloc] initWithFrame:CGRectZero];
+    outer.axis = UILayoutConstraintAxisVertical;
+    outer.spacing = 10.0;
+    outer.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:outer];
+
+    [self addPickerCardHeaderWithTitle:KyoTokL(@"Градиент ников", @"Nickname Gradient")
+                            activeName:active.name
+                           activeColor:(enabled ? activeTint : KyoTokTextSecondary())
+                              toParent:outer];
+
+    // Live gradient nickname preview pill.
+    UIView *previewPill = [[UIView alloc] initWithFrame:CGRectZero];
+    previewPill.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.06];
+    previewPill.layer.cornerCurve = kCACornerCurveContinuous;
+    previewPill.layer.cornerRadius = 11.0;
+    previewPill.layer.borderWidth = 0.5;
+    previewPill.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.12].CGColor;
+    [previewPill.heightAnchor constraintEqualToConstant:38.0].active = YES;
+
+    NSString *sampleName = KyoTokPreviewDisplayName();
+    UIFont *sampleFont = KyoTokRoundedFont(16.0, UIFontWeightBold);
+    CGFloat sampleW = MAX(40.0, MIN(280.0, ceil([sampleName sizeWithAttributes:@{ NSFontAttributeName: sampleFont }].width)));
+    UIImage *txtGradImg = KyoTokGradientBarImage(active.hexColors, CGSizeMake(sampleW, 2.0));
+    UILabel *previewLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    previewLabel.text = sampleName;
+    previewLabel.font = sampleFont;
+    previewLabel.textAlignment = NSTextAlignmentCenter;
+    previewLabel.textColor = txtGradImg ? [UIColor colorWithPatternImage:txtGradImg] : KyoTokTextPrimary();
+    previewLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [previewPill addSubview:previewLabel];
+    [NSLayoutConstraint activateConstraints:@[
+        [previewLabel.centerXAnchor constraintEqualToAnchor:previewPill.centerXAnchor],
+        [previewLabel.centerYAnchor constraintEqualToAnchor:previewPill.centerYAnchor],
+        [previewLabel.widthAnchor constraintLessThanOrEqualToConstant:280.0],
+        [previewLabel.widthAnchor constraintEqualToConstant:sampleW],
+    ]];
+    [outer addArrangedSubview:previewPill];
+
+    UIStackView *grid = [[UIStackView alloc] initWithFrame:CGRectZero];
+    grid.axis = UILayoutConstraintAxisVertical;
+    grid.spacing = 6.0;
+
+    const NSUInteger perRow = 4;
+    for (NSUInteger rowStart = 0; rowStart < presets.count; rowStart += perRow) {
+        UIStackView *row = [[UIStackView alloc] initWithFrame:CGRectZero];
+        row.axis = UILayoutConstraintAxisHorizontal;
+        row.spacing = 6.0;
+        row.distribution = UIStackViewDistributionFillEqually;
+
+        for (NSUInteger col = 0; col < perRow; col++) {
+            NSUInteger idx = rowStart + col;
+            if (idx >= presets.count) {
+                [row addArrangedSubview:[[UIView alloc] initWithFrame:CGRectZero]];
+                continue;
+            }
+            KyoTokNickGradientOption *opt = presets[idx];
+            BOOL selected = [opt.identifier isEqualToString:active.identifier];
+
+            KyoTokSpringControl *tile = [[KyoTokSpringControl alloc] initWithFrame:CGRectZero];
+            tile.tag = (NSInteger)idx;
+            tile.layer.cornerCurve = kCACornerCurveContinuous;
+            tile.layer.cornerRadius = 11.0;
+            tile.backgroundColor = selected ? [accent colorWithAlphaComponent:0.18]
+                                            : [UIColor colorWithWhite:1.0 alpha:0.05];
+            tile.layer.borderWidth = selected ? 1.0 : 0.0;
+            tile.layer.borderColor = selected ? [accent colorWithAlphaComponent:0.75].CGColor : nil;
+            tile.isAccessibilityElement = YES;
+            tile.accessibilityLabel = opt.name;
+            tile.accessibilityValue = selected ? KyoTokL(@"Выбрано", @"Selected") : nil;
+            tile.accessibilityTraits = UIAccessibilityTraitButton;
+            [tile.heightAnchor constraintEqualToConstant:48.0].active = YES;
+            [tile addTarget:self action:@selector(handleNickGradientTileTap:) forControlEvents:UIControlEventTouchUpInside];
+
+            UIImageView *bar = [[UIImageView alloc] initWithImage:KyoTokGradientBarImage(opt.hexColors, CGSizeMake(48.0, 10.0))];
+            bar.layer.cornerRadius = 5.0;
+            bar.clipsToBounds = YES;
+            bar.userInteractionEnabled = NO;
+            bar.translatesAutoresizingMaskIntoConstraints = NO;
+            [tile addSubview:bar];
+
+            UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectZero];
+            lbl.text = opt.name;
+            lbl.font = [UIFont systemFontOfSize:10.0 weight:(selected ? UIFontWeightSemibold : UIFontWeightMedium)];
+            lbl.textColor = selected ? KyoTokTextPrimary() : KyoTokTextSecondary();
+            lbl.textAlignment = NSTextAlignmentCenter;
+            lbl.adjustsFontSizeToFitWidth = YES;
+            lbl.minimumScaleFactor = 0.72;
+            lbl.userInteractionEnabled = NO;
+            lbl.translatesAutoresizingMaskIntoConstraints = NO;
+            [tile addSubview:lbl];
+
+            [NSLayoutConstraint activateConstraints:@[
+                [bar.topAnchor constraintEqualToAnchor:tile.topAnchor constant:9.0],
+                [bar.leadingAnchor constraintEqualToAnchor:tile.leadingAnchor constant:8.0],
+                [bar.trailingAnchor constraintEqualToAnchor:tile.trailingAnchor constant:-8.0],
+                [bar.heightAnchor constraintEqualToConstant:10.0],
+
+                [lbl.leadingAnchor constraintEqualToAnchor:tile.leadingAnchor constant:3.0],
+                [lbl.trailingAnchor constraintEqualToAnchor:tile.trailingAnchor constant:-3.0],
+                [lbl.bottomAnchor constraintEqualToAnchor:tile.bottomAnchor constant:-7.0],
+            ]];
+            [row addArrangedSubview:tile];
+        }
+        [grid addArrangedSubview:row];
+    }
+    [outer addArrangedSubview:grid];
+
+    NSInteger scopeIdx = [scope isEqualToString:@"mine"] ? 1 : 0;
+    [outer addArrangedSubview:[self buildChipSelectorWithTitle:KyoTokL(@"Кому применять", @"Apply To")
+                                                        labels:@[ KyoTokL(@"Все ники", @"All Nicknames"),
+                                                                  KyoTokL(@"Только мой", @"Mine Only") ]
+                                                 selectedIndex:scopeIdx
+                                                        action:@selector(handleNickGradientScopeTap:)]];
 
     [NSLayoutConstraint activateConstraints:@[
         [outer.topAnchor constraintEqualToAnchor:card.topAnchor constant:12.0],

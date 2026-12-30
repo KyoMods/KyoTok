@@ -16,6 +16,10 @@ static NSString * const KyoTokPetIDDefaultsKey = @"KyoTok.petID";
 static NSString * const KyoTokAvatarShapeIDDefaultsKey = @"KyoTok.avatarShapeID";
 static NSString * const KyoTokAppIconIDDefaultsKey = @"KyoTok.appIconID";
 static NSString * const KyoTokProfileEffectIDDefaultsKey = @"KyoTok.profileEffectID";
+static NSString * const KyoTokNickGradientIDDefaultsKey = @"KyoTok.nickGradientID";
+static NSString * const KyoTokNickGradientScopeDefaultsKey = @"KyoTok.nickGradientScope";
+static NSString * const KyoTokVisualStreakDaysDefaultsKey = @"KyoTok.visualStreakDays";
+static NSString * const KyoTokVisualStreakModeDefaultsKey = @"KyoTok.visualStreakMode";
 static NSString * const KyoTokStreakModeDefaultsKey = @"KyoTok.autoStreak.mode";
 static NSString * const KyoTokStreakEmojiDefaultsKey = @"KyoTok.autoStreak.emoji";
 static NSString * const KyoTokStreakStickerIDDefaultsKey = @"KyoTok.autoStreak.stickerID";
@@ -217,6 +221,25 @@ static NSString * const KyoTokOnboardingCompletedKey = @"KyoTok.onboardingComple
     opt->_identifier = [identifier copy];
     opt->_name = [name copy];
     opt->_symbol = [symbol copy];
+    return opt;
+}
+
+@end
+
+@implementation KyoTokNickGradientOption
+@synthesize name = _name;
+
+- (NSString *)name {
+    return KyoTokTr(_name);
+}
+
++ (instancetype)gradientWithID:(NSString *)identifier
+                          name:(NSString *)name
+                     hexColors:(NSArray<NSNumber *> *)hexColors {
+    KyoTokNickGradientOption *opt = [KyoTokNickGradientOption new];
+    opt->_identifier = [identifier copy];
+    opt->_name = [name copy];
+    opt->_hexColors = [hexColors copy];
     return opt;
 }
 
@@ -587,6 +610,12 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                  subtitle:@"Отправлять стик всем с огоньком при входе"
                                    symbol:@"flame"
                              defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"visual_streaks"
+                                sectionID:@"privacy"
+                                    title:@"Визуальные огоньки"
+                                 subtitle:@"Показать выбранные дни на огоньках локально"
+                                   symbol:@"flame.fill"
+                             defaultValue:NO],
 
             // Оформление
             [KyoTokSettingItem itemWithID:@"pet_enabled"
@@ -618,6 +647,12 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                     title:@"Скруглённые обложки"
                                  subtitle:@"Мягкие углы превью в профиле"
                                    symbol:@"rectangle.roundedtop"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"nick_gradient"
+                                sectionID:@"appearance"
+                                    title:@"Градиент ников"
+                                 subtitle:@"Цветной градиент для имён пользователей"
+                                   symbol:@"textformat"
                              defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"liquid_glass_tabbar"
                                 sectionID:@"appearance"
@@ -1171,6 +1206,144 @@ static NSString *KyoTokCachedProfileEffectID = nil;
     return [self profileEffectForID:[self selectedProfileEffectID]];
 }
 
+#pragma mark - Nickname gradients & visual streaks
+
++ (NSArray<KyoTokNickGradientOption *> *)allNickGradients {
+    static NSArray<KyoTokNickGradientOption *> *gradients;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        gradients = @[
+            [KyoTokNickGradientOption gradientWithID:@"sunset" name:@"Закат"  hexColors:@[ @0xFF6B6B, @0xFFD93D ]],
+            [KyoTokNickGradientOption gradientWithID:@"ice"    name:@"Лёд"    hexColors:@[ @0x8EE3FF, @0x5B8CFF ]],
+            [KyoTokNickGradientOption gradientWithID:@"aurora" name:@"Аврора" hexColors:@[ @0x38F9D7, @0x667EEA, @0xFF6CAB ]],
+            [KyoTokNickGradientOption gradientWithID:@"sakura" name:@"Сакура" hexColors:@[ @0xFFC2DC, @0xFF5FA2 ]],
+            [KyoTokNickGradientOption gradientWithID:@"fire"   name:@"Огонь"  hexColors:@[ @0xFF416C, @0xFF9F1C ]],
+            [KyoTokNickGradientOption gradientWithID:@"mint"   name:@"Мята"   hexColors:@[ @0x43E97B, @0x38F9D7 ]],
+            [KyoTokNickGradientOption gradientWithID:@"cyber"  name:@"Кибер"  hexColors:@[ @0x00F2FE, @0x9B51E0 ]],
+            [KyoTokNickGradientOption gradientWithID:@"gold"   name:@"Золото" hexColors:@[ @0xFFE680, @0xF59E0B ]],
+        ];
+    });
+    return gradients;
+}
+
++ (KyoTokNickGradientOption *)nickGradientForID:(NSString *)identifier {
+    if (identifier.length > 0) {
+        for (KyoTokNickGradientOption *opt in [self allNickGradients]) {
+            if ([opt.identifier isEqualToString:identifier]) {
+                return opt;
+            }
+        }
+    }
+    return [self allNickGradients].firstObject;
+}
+
+static NSString *KyoTokCachedNickGradientID = nil;
+static NSString *KyoTokCachedNickGradientScope = nil;
+static NSInteger KyoTokCachedVisualStreakDays = 0;
+static NSString *KyoTokCachedVisualStreakMode = nil;
+
++ (NSString *)selectedNickGradientID {
+    @synchronized(self) {
+        if (!KyoTokCachedNickGradientID) {
+            NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokNickGradientIDDefaultsKey];
+            KyoTokCachedNickGradientID = [self nickGradientForID:stored].identifier ?: @"sunset";
+        }
+        return KyoTokCachedNickGradientID;
+    }
+}
+
++ (void)setSelectedNickGradientID:(NSString *)identifier {
+    KyoTokNickGradientOption *opt = [self nickGradientForID:identifier];
+    NSString *normalized = opt.identifier ?: @"sunset";
+    @synchronized(self) {
+        KyoTokCachedNickGradientID = [normalized copy];
+        [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokNickGradientIDDefaultsKey];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"nick_gradient_preset" }];
+    });
+}
+
++ (KyoTokNickGradientOption *)activeNickGradientOption {
+    return [self nickGradientForID:[self selectedNickGradientID]];
+}
+
++ (NSString *)nickGradientScope {
+    @synchronized(self) {
+        if (!KyoTokCachedNickGradientScope) {
+            NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokNickGradientScopeDefaultsKey];
+            KyoTokCachedNickGradientScope = [stored isEqualToString:@"mine"] ? @"mine" : @"all";
+        }
+        return KyoTokCachedNickGradientScope;
+    }
+}
+
++ (void)setNickGradientScope:(NSString *)scope {
+    NSString *normalized = [scope isEqualToString:@"mine"] ? @"mine" : @"all";
+    @synchronized(self) {
+        KyoTokCachedNickGradientScope = normalized;
+        [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokNickGradientScopeDefaultsKey];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"nick_gradient_scope" }];
+    });
+}
+
++ (NSInteger)visualStreakDays {
+    @synchronized(self) {
+        if (KyoTokCachedVisualStreakDays <= 0) {
+            NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+            if ([defaults objectForKey:KyoTokVisualStreakDaysDefaultsKey] == nil) {
+                KyoTokCachedVisualStreakDays = 100;
+            } else {
+                NSInteger stored = [defaults integerForKey:KyoTokVisualStreakDaysDefaultsKey];
+                KyoTokCachedVisualStreakDays = MAX(1, MIN(99999, stored));
+            }
+        }
+        return KyoTokCachedVisualStreakDays;
+    }
+}
+
++ (void)setVisualStreakDays:(NSInteger)days {
+    NSInteger clamped = MAX(1, MIN(99999, days));
+    @synchronized(self) {
+        KyoTokCachedVisualStreakDays = clamped;
+        [NSUserDefaults.standardUserDefaults setInteger:clamped forKey:KyoTokVisualStreakDaysDefaultsKey];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"visual_streak_days" }];
+    });
+}
+
++ (NSString *)visualStreakMode {
+    @synchronized(self) {
+        if (!KyoTokCachedVisualStreakMode) {
+            NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokVisualStreakModeDefaultsKey];
+            KyoTokCachedVisualStreakMode = [stored isEqualToString:@"existing"] ? @"existing" : @"all";
+        }
+        return KyoTokCachedVisualStreakMode;
+    }
+}
+
++ (void)setVisualStreakMode:(NSString *)mode {
+    NSString *normalized = [mode isEqualToString:@"existing"] ? @"existing" : @"all";
+    @synchronized(self) {
+        KyoTokCachedVisualStreakMode = normalized;
+        [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokVisualStreakModeDefaultsKey];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"visual_streak_mode" }];
+    });
+}
+
 #pragma mark - Auto-streak renewal settings
 
 static void KyoTokPostStreakPayloadChange(void) {
@@ -1714,6 +1887,10 @@ static NSString *KyoTokCachedLanguageCode = nil;
         KyoTokCachedAvatarShapeID = @"circle";
         KyoTokCachedAppIconID = @"KyoTokIcon_Classic";
         KyoTokCachedProfileEffectID = @"none";
+        KyoTokCachedNickGradientID = @"sunset";
+        KyoTokCachedNickGradientScope = @"all";
+        KyoTokCachedVisualStreakDays = 100;
+        KyoTokCachedVisualStreakMode = @"all";
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         [defaults removeObjectForKey:KyoTokValuesDefaultsKey];
         [defaults removeObjectForKey:KyoTokQuickIDsDefaultsKey];
@@ -1724,6 +1901,10 @@ static NSString *KyoTokCachedLanguageCode = nil;
         [defaults removeObjectForKey:KyoTokAvatarShapeIDDefaultsKey];
         [defaults removeObjectForKey:KyoTokAppIconIDDefaultsKey];
         [defaults removeObjectForKey:KyoTokProfileEffectIDDefaultsKey];
+        [defaults removeObjectForKey:KyoTokNickGradientIDDefaultsKey];
+        [defaults removeObjectForKey:KyoTokNickGradientScopeDefaultsKey];
+        [defaults removeObjectForKey:KyoTokVisualStreakDaysDefaultsKey];
+        [defaults removeObjectForKey:KyoTokVisualStreakModeDefaultsKey];
         [defaults removeObjectForKey:KyoTokStreakModeDefaultsKey];
         [defaults removeObjectForKey:KyoTokStreakEmojiDefaultsKey];
         [defaults removeObjectForKey:KyoTokStreakStickerIDDefaultsKey];

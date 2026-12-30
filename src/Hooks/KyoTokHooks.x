@@ -9,6 +9,8 @@ void KyoTokInitFeatureHooks(void) {
     KyoTokInitCommentHooks();
     KyoTokInitCameraHooks();
     KyoTokInitVisualHooks();
+    KyoTokInitNickGradientHooks();
+    KyoTokInitStreakVisualHooks();
     KyoTokInitSystemHooks();
     KyoTokInitLiquidSuite();
 

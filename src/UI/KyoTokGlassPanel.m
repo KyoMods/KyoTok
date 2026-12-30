@@ -427,6 +427,9 @@ static NSUInteger KyoTokToastGeneration = 0;
           [changed isEqualToString:@"avatar_shape"] ||
           [changed isEqualToString:@"app_icon"] ||
           [changed isEqualToString:@"profile_effect"] ||
+          [changed isEqualToString:@"nick_gradient"] ||
+          [changed isEqualToString:@"nick_gradient_preset"] ||
+          [changed isEqualToString:@"nick_gradient_scope"] ||
           [changed isEqualToString:@"liquid_glass_tabbar"] ||
           [changed isEqualToString:@"tabbar_matte_blur"]) &&
          ([self.activeSectionID isEqualToString:@"appearance"] ||
@@ -436,7 +439,10 @@ static NSUInteger KyoTokToastGeneration = 0;
          [self.activeSectionID isEqualToString:@"experimental"]) ||
         (([changed isEqualToString:@"region_code"] ||
           [changed isEqualToString:@"streak_payload"] ||
-          [changed isEqualToString:@"auto_streak"]) && [self.activeSectionID isEqualToString:@"privacy"]) ||
+          [changed isEqualToString:@"auto_streak"] ||
+          [changed isEqualToString:@"visual_streaks"] ||
+          [changed isEqualToString:@"visual_streak_days"] ||
+          [changed isEqualToString:@"visual_streak_mode"]) && [self.activeSectionID isEqualToString:@"privacy"]) ||
         ([changed isEqualToString:@"playback_rate"] && [self.activeSectionID isEqualToString:@"player"])) {
         [self rebuildContent];
     }
@@ -897,6 +903,76 @@ static NSUInteger KyoTokToastGeneration = 0;
     UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
     [haptic impactOccurred];
     KyoTokRenewStreaksNow(YES);
+}
+
+- (void)handleVisualStreakDaysTap:(UIButton *)sender {
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic impactOccurred];
+    NSArray<NSNumber *> *presets = @[ @7, @30, @100, @365, @999 ];
+    if (sender.tag >= 0 && sender.tag < (NSInteger)presets.count) {
+        NSInteger days = presets[(NSUInteger)sender.tag].integerValue;
+        if (![KyoTokSettings boolForKey:@"visual_streaks"]) {
+            [KyoTokSettings setBool:YES forKey:@"visual_streaks"];
+        }
+        [KyoTokSettings setVisualStreakDays:days];
+        return;
+    }
+    UIViewController *presenter = self.window.rootViewController;
+    if (!presenter) return;
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:KyoTokL(@"Число дней на огоньках", @"Visual Streak Days")
+                                            message:KyoTokL(@"Показывается только локально на твоём устройстве (1–99999).",
+                                                            @"Displayed locally on your device only (1–99999).")
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.keyboardType = UIKeyboardTypeNumberPad;
+        tf.text = [NSString stringWithFormat:@"%ld", (long)[KyoTokSettings visualStreakDays]];
+        tf.placeholder = @"100";
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Отмена", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Применить", @"Apply") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSInteger val = alert.textFields.firstObject.text.integerValue;
+        if (val < 1) val = 1;
+        if (val > 99999) val = 99999;
+        if (![KyoTokSettings boolForKey:@"visual_streaks"]) {
+            [KyoTokSettings setBool:YES forKey:@"visual_streaks"];
+        }
+        [KyoTokSettings setVisualStreakDays:val];
+    }]];
+    [presenter presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)handleVisualStreakModeTap:(UIButton *)sender {
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic impactOccurred];
+    NSString *mode = (sender.tag == 1) ? @"existing" : @"all";
+    if (![KyoTokSettings boolForKey:@"visual_streaks"]) {
+        [KyoTokSettings setBool:YES forKey:@"visual_streaks"];
+    }
+    [KyoTokSettings setVisualStreakMode:mode];
+}
+
+- (void)handleNickGradientTileTap:(UIControl *)sender {
+    NSArray<KyoTokNickGradientOption *> *presets = [KyoTokSettings allNickGradients];
+    if (sender.tag < 0 || sender.tag >= (NSInteger)presets.count) return;
+    KyoTokNickGradientOption *chosen = presets[(NSUInteger)sender.tag];
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic impactOccurred];
+    if (![KyoTokSettings boolForKey:@"nick_gradient"]) {
+        [KyoTokSettings setBool:YES forKey:@"nick_gradient"];
+    }
+    [KyoTokSettings setSelectedNickGradientID:chosen.identifier];
+    os_log(OS_LOG_DEFAULT, "KyoTok nick gradient = %{public}@", chosen.identifier);
+}
+
+- (void)handleNickGradientScopeTap:(UIButton *)sender {
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic impactOccurred];
+    NSString *scope = (sender.tag == 1) ? @"mine" : @"all";
+    if (![KyoTokSettings boolForKey:@"nick_gradient"]) {
+        [KyoTokSettings setBool:YES forKey:@"nick_gradient"];
+    }
+    [KyoTokSettings setNickGradientScope:scope];
 }
 
 - (void)handleProfileEffectTileTap:(UIControl *)sender {

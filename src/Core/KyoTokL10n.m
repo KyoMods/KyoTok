@@ -118,6 +118,8 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Открывать внешние сайты в браузере": @"Open external URLs in Safari",
             @"Автопродление огоньков": @"Auto-Renew Streaks",
             @"Отправлять стик всем с огоньком при входе": @"Send fire or sticker to active streaks on launch",
+            @"Визуальные огоньки": @"Visual Streaks",
+            @"Показать выбранные дни на огоньках локально": @"Display custom streak days locally",
 
             // Appearance items
             @"Питомец": @"Pixel Pet",
@@ -130,6 +132,8 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Приглушить яркость панелей и иконок": @"Dim bars and icons to protect OLED",
             @"Скруглённые обложки": @"Rounded Covers",
             @"Мягкие углы превью в профиле": @"Soft corners on profile video covers",
+            @"Градиент ников": @"Nickname Gradients",
+            @"Цветной градиент для имён пользователей": @"Colorful gradient tint on usernames",
             @"Плавающее стекло дока (iOS 26+)": @"Floating Liquid Glass dock (iOS 26+)",
             @"Мат и блюр дока": @"Matte Dock Blur",
             @"Матовая подложка под нижним баром": @"Frosted backdrop under the bottom bar",
@@ -242,6 +246,12 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Светлячки": @"Fireflies",
             @"Искры": @"Sparks",
             @"Матрица": @"Matrix",
+
+            // Nickname gradients (shared names Лёд/Мята/Сакура/Закат already mapped above)
+            @"Аврора": @"Aurora",
+            @"Огонь": @"Fire",
+            @"Кибер": @"Cyber",
+            @"Золото": @"Gold",
 
             // Misc summaries
             @"Стикер": @"Sticker",

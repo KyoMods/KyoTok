@@ -98,6 +98,15 @@ extern const NSUInteger KyoTokMaxQuickSettings;
                       symbol:(NSString *)symbol;
 @end
 
+@interface KyoTokNickGradientOption : NSObject
+@property (nonatomic, copy, readonly) NSString *identifier;
+@property (nonatomic, copy, readonly) NSString *name;
+@property (nonatomic, copy, readonly) NSArray<NSNumber *> *hexColors;
++ (instancetype)gradientWithID:(NSString *)identifier
+                          name:(NSString *)name
+                     hexColors:(NSArray<NSNumber *> *)hexColors;
+@end
+
 extern CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) CF_RETURNS_RETAINED;
 
 @interface KyoTokSettings : NSObject
@@ -177,6 +186,21 @@ extern CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) CF_
 + (NSString *)selectedProfileEffectID;
 + (void)setSelectedProfileEffectID:(NSString *)identifier;
 + (KyoTokProfileEffectOption *)activeProfileEffectOption;
+
+// Nickname gradient presets and scope (@"all" default or @"mine").
++ (NSArray<KyoTokNickGradientOption *> *)allNickGradients;
++ (KyoTokNickGradientOption *)nickGradientForID:(NSString *)identifier;
++ (NSString *)selectedNickGradientID;
++ (void)setSelectedNickGradientID:(NSString *)identifier;
++ (KyoTokNickGradientOption *)activeNickGradientOption;
++ (NSString *)nickGradientScope;
++ (void)setNickGradientScope:(NSString *)scope;
+
+// Visual streak overlay settings (local display only; never alters server state).
++ (NSInteger)visualStreakDays;
++ (void)setVisualStreakDays:(NSInteger)days;
++ (NSString *)visualStreakMode;           // @"all" (default) or @"existing"
++ (void)setVisualStreakMode:(NSString *)mode;
 
 // Auto-streak renewal settings (default fire emoji or user-selected TikTok sticker).
 + (NSString *)streakMode;                 // @"emoji" (default) or @"sticker"

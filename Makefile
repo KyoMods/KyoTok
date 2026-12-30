@@ -34,6 +34,8 @@ KyoTok_FILES := \
 	src/Hooks/KyoTokPlayerHooks.x \
 	src/Hooks/KyoTokCameraHooks.x \
 	src/Hooks/KyoTokVisualHooks.x \
+	src/Hooks/KyoTokNickGradientHooks.x \
+	src/Hooks/KyoTokStreakVisualHooks.x \
 	src/Hooks/KyoTokSocialHooks.x \
 	src/Hooks/KyoTokCommentHooks.x \
 	src/Hooks/KyoTokSystemHooks.x \
