@@ -1855,7 +1855,7 @@ static NSString *KyoTokCachedLanguageCode = nil;
 }
 
 + (NSString *)modVersion {
-    return @"v1";
+    return @"v1.1";
 }
 
 + (NSString *)tiktokVersion {
