@@ -16,7 +16,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPLv3-blue?style=flat-square" alt="License: AGPLv3"></a>
 </p>
 
-Packages TikTok with `KyoTok.dylib` injected, sets the app display name to **KyoTok**, makes **Classic** the default primary icon, and keeps the stock TikTok icon selectable as an alternate icon.
+Packages TikTok with `KyoTok.dylib` injected, sets the app display name to **KyoTok**, sets the Bundle ID to `app.kyotok.ios` (`app.kyotok.ios.<extension>` for bundled extensions, keeping `com.zhiliaoapp.musically` at runtime via `KyoTokBundleIdentity.x`), makes **Classic** the default primary icon, and keeps the stock TikTok icon selectable as an alternate icon.
 
 ---
 
@@ -108,10 +108,10 @@ Output: `build/theos/KyoTok-48.3.0-inject-only-unsigned.ipa`
 
 `scripts/package-ipa.sh` performs these steps and checks:
 1. Rebuilds `KyoTok.dylib` and strips existing signatures (`ldid -r`).
-2. Ensures `MinimumOSVersion` is at least `16.0` and sets `CFBundleDisplayName` and `CFBundleName` to `KyoTok`.
+2. Ensures `MinimumOSVersion` is at least `16.0`, sets `CFBundleDisplayName` and `CFBundleName` to `KyoTok`, sets `CFBundleIdentifier` to `app.kyotok.ios` (override with `BUNDLE_ID`), and rewrites all `PlugIns/*.appex` bundle ID prefixes from `com.zhiliaoapp.musically.` to `app.kyotok.ios.`.
 3. Rasterizes `assets/icons/*.svg` into opaque RGB PNGs, configures `KyoTokIcon_Classic` as `CFBundlePrimaryIcon` (omitting `CFBundleIconName` so iOS loads the PNGs directly), and decodes Apple `CgBI` stock TikTok PNGs into `KyoTokIcon_TikTok` in `CFBundleAlternateIcons`.
 4. Injects `LC_LOAD_DYLIB` for `@executable_path/Frameworks/KyoTok.dylib` into `Payload/TikTok.app/TikTok`.
-5. Verifies archive integrity (`unzip -tq`), symlink absence, icon presence, install name (`otool -D`), and system-only dependencies (`otool -L`).
+5. Verifies archive integrity (`unzip -tq`), symlink absence, icon presence, rewritten main/extension bundle IDs, install name (`otool -D`), and system-only dependencies (`otool -L`).
 
 ### Script check & device smoke test
 

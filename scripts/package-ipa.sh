@@ -9,6 +9,7 @@ elif [[ -d "$THEOS/toolchain/linux/iphone/bin" ]]; then
     export PATH="$THEOS/toolchain/linux/iphone/bin:$PATH"
 fi
 sourceIPA="${1:-${SOURCE_IPA:-$root/TikTok_48.3.0.ipa}}"
+bundle_id="${BUNDLE_ID:-app.kyotok.ios}"
 if [[ ! -f "$sourceIPA" ]]; then
     printf 'Source IPA not found: %s\n' "$sourceIPA" >&2
     exit 1
@@ -26,11 +27,14 @@ mkdir -p "$app/Frameworks"
 cp "$out/KyoTok.dylib" "$lib"
 ldid -r "$main"
 ldid -r "$lib"
-app_version=$(python3 - "$main" "$app/Info.plist" "$root/assets/icons" "$app" "$sourceIPA" <<'PY'
-import sys,struct,zlib,plistlib,pathlib,subprocess,tempfile,zipfile,io
-exe,info,icons_dir,app_dir,source_ipa=map(pathlib.Path,sys.argv[1:])
+app_version=$(python3 - "$main" "$app/Info.plist" "$root/assets/icons" "$app" "$sourceIPA" "$bundle_id" <<'PY'
+import sys,struct,zlib,plistlib,pathlib,subprocess,tempfile,zipfile,io,re
+exe,info,icons_dir,app_dir,source_ipa=map(pathlib.Path,sys.argv[1:6])
+bundle_id=sys.argv[6]
+orig_bundle_id='com.zhiliaoapp.musically'
+assert re.fullmatch(r'[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+', bundle_id), f'Invalid BUNDLE_ID: {bundle_id}'
 p=plistlib.loads(info.read_bytes())
-assert p['CFBundleIdentifier']=='com.zhiliaoapp.musically'
+assert p['CFBundleIdentifier']==orig_bundle_id
 ver=str(p['CFBundleShortVersionString'])
 assert ver in ('48.2.0', '48.3.0'), f'Unsupported TikTok version: {ver}'
 cur_min = tuple(int(x) for x in str(p.get('MinimumOSVersion', '0')).split('.'))
@@ -38,6 +42,20 @@ if cur_min < (16, 0):
     p['MinimumOSVersion'] = '16.0'
 p['CFBundleDisplayName'] = 'KyoTok'
 p['CFBundleName'] = 'KyoTok'
+if bundle_id != orig_bundle_id:
+    p['CFBundleIdentifier'] = bundle_id
+    plugin_prefix = f'{app_dir.as_posix()}/PlugIns/'
+    orig_ext_prefix = f'{orig_bundle_id}.'
+    with zipfile.ZipFile(source_ipa, 'r') as pz:
+        for name in sorted(pz.namelist()):
+            if name.startswith(plugin_prefix) and name.endswith('.appex/Info.plist') and name.count('/') == 4:
+                ep = plistlib.loads(pz.read(name))
+                old_id = ep['CFBundleIdentifier']
+                assert old_id.startswith(orig_ext_prefix), f'Unexpected extension bundle ID in {name}: {old_id}'
+                ep['CFBundleIdentifier'] = f'{bundle_id}.{old_id[len(orig_ext_prefix):]}'
+                out_path = pathlib.Path(name)
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_bytes(plistlib.dumps(ep, fmt=plistlib.FMT_BINARY))
 
 # Render KyoTok SVG icons as opaque RGB PNGs, make Classic the primary icon,
 # and preserve the stock TikTok icon as an alternate icon.
@@ -207,18 +225,37 @@ icon_files=()
 while IFS= read -r -d '' f; do
     icon_files+=("$f")
 done < <(find "$app" -maxdepth 1 -name 'KyoTokIcon_*.png' -print0 | sort -z)
-replacements=("$main" "$lib" "$app/Info.plist" "${icon_files[@]}")
+plugin_infos=()
+if [[ -d "$app/PlugIns" ]]; then
+    while IFS= read -r -d '' f; do
+        plugin_infos+=("$f")
+    done < <(find "$app/PlugIns" -mindepth 2 -maxdepth 2 -name 'Info.plist' -print0 | sort -z)
+fi
+replacements=("$main" "$lib" "$app/Info.plist" "${plugin_infos[@]}" "${icon_files[@]}")
+strip_plugin_sigs=0
+if [[ "${#plugin_infos[@]}" -gt 0 ]]; then
+    strip_plugin_sigs=1
+fi
 if command -v zip >/dev/null 2>&1; then
-    zip -q "$sourceIPA" --out unsigned.ipa -d "$app/_CodeSignature/*"
+    if [[ "$strip_plugin_sigs" -eq 1 ]]; then
+        zip -q "$sourceIPA" --out unsigned.ipa -d "$app/_CodeSignature/*" "$app/PlugIns/*/_CodeSignature/*"
+    else
+        zip -q "$sourceIPA" --out unsigned.ipa -d "$app/_CodeSignature/*"
+    fi
     zip -q unsigned.ipa "${replacements[@]}"
 else
-    python3 - "$sourceIPA" unsigned.ipa "$app/_CodeSignature/" "${replacements[@]}" <<'PY'
+    python3 - "$sourceIPA" unsigned.ipa "$app" "$strip_plugin_sigs" "${replacements[@]}" <<'PY'
 import sys, os, zipfile
-src_path, dst_path, sig_prefix, *replacements = sys.argv[1:]
+src_path, dst_path, app_prefix, strip_plugins, *replacements = sys.argv[1:]
+main_sig = f'{app_prefix}/_CodeSignature/'
+plugin_prefix = f'{app_prefix}/PlugIns/'
+do_strip_plugins = strip_plugins == '1'
 replace_set = set(replacements)
 with zipfile.ZipFile(src_path, 'r') as zin, zipfile.ZipFile(dst_path, 'w') as zout:
     for info in zin.infolist():
-        if info.filename.startswith(sig_prefix) or info.filename in replace_set:
+        if info.filename.startswith(main_sig) or info.filename in replace_set:
+            continue
+        if do_strip_plugins and info.filename.startswith(plugin_prefix) and '/_CodeSignature/' in info.filename:
             continue
         zout.writestr(info, zin.read(info.filename), compress_type=info.compress_type)
     for rel in replacements:
@@ -234,6 +271,19 @@ if [[ "${#icon_files[@]}" -gt 0 ]]; then
         test "$(zipinfo -1 unsigned.ipa | grep -Fxc "$icon_rel")" -eq 1
     done
 fi
+python3 - unsigned.ipa "$app" "$bundle_id" <<'PY'
+import sys, zipfile, plistlib
+ipa_path, app_rel, expected_id = sys.argv[1:]
+with zipfile.ZipFile(ipa_path, 'r') as z:
+    main_p = plistlib.loads(z.read(f'{app_rel}/Info.plist'))
+    assert main_p['CFBundleIdentifier'] == expected_id, f'Unexpected main bundle ID: {main_p["CFBundleIdentifier"]}'
+    prefix = f'{app_rel}/PlugIns/'
+    for name in sorted(z.namelist()):
+        if name.startswith(prefix) and name.endswith('.appex/Info.plist') and name.count('/') == 4:
+            ep = plistlib.loads(z.read(name))
+            eid = ep['CFBundleIdentifier']
+            assert eid.startswith(f'{expected_id}.'), f'Unexpected extension bundle ID in {name}: {eid}'
+PY
 unzip -tq unsigned.ipa
 unzip -p unsigned.ipa "$main" | cmp - "$main"
 unzip -p unsigned.ipa "$lib" | cmp - "$lib"

@@ -16,7 +16,7 @@ KyoTok is an iOS dynamic library built with Theos and Logos for jailed/sideloade
 ## Build and Verification
 
 - Run `./scripts/build-theos.sh` from the project root to build `build/theos/KyoTok.dylib`. Set `THEOS` explicitly when using a different installation.
-- Run `./scripts/package-ipa.sh` to rebuild and produce `build/theos/KyoTok-48.3.0-inject-only-unsigned.ipa`. The script checks archive integrity, ensures `MinimumOSVersion` is at least `16.0`, injects `LC_LOAD_DYLIB`, and verifies the library’s install name and system-only dependencies.
+- Run `./scripts/package-ipa.sh` to rebuild and produce `build/theos/KyoTok-48.3.0-inject-only-unsigned.ipa`. The script checks archive integrity, ensures `MinimumOSVersion` is at least `16.0`, sets `CFBundleIdentifier` to `BUNDLE_ID` (default `app.kyotok.ios`) and rewrites `PlugIns/*.appex` prefixes from `com.zhiliaoapp.musically.` to `app.kyotok.ios.` (runtime spoofing in `src/Core/KyoTokBundleIdentity.x` keeps `com.zhiliaoapp.musically` for TikTok), injects `LC_LOAD_DYLIB`, and verifies the library’s install name and system-only dependencies.
 - For a device smoke test, sign the output with an authorized certificate and provisioning profile, install it, and launch the app. Use `idevicesyslog -m 'KyoTok loaded'` to verify that the constructor ran, confirm that TikTok remains interactive when the overlay panel is hidden, and verify opening the panel from both the floating toggle and TikTok Settings.
 
 ## Coding Style
