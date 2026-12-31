@@ -4,9 +4,10 @@
 static const void *KyoTokOrigStreakViewInfoKey = &KyoTokOrigStreakViewInfoKey;
 static const void *KyoTokHadOrigStreakInfoKey = &KyoTokHadOrigStreakInfoKey;
 static const void *KyoTokStreakAppliedVisualKey = &KyoTokStreakAppliedVisualKey;
+static const void *KyoTokStreakAppliedSigKey = &KyoTokStreakAppliedSigKey;
 static const void *KyoTokStreakWasHiddenKey = &KyoTokStreakWasHiddenKey;
 
-static NSInteger KyoTokStreakApplyDepth = 0;
+static __thread NSInteger KyoTokStreakApplyDepth = 0;
 
 @interface AWEStreakView : UIView
 - (void)updateWithViewInfo:(id)viewInfo;
@@ -34,6 +35,9 @@ static NSInteger KyoTokStreakApplyDepth = 0;
 @property (nonatomic, assign) NSInteger streakLevel;
 @property (nonatomic, copy) NSString *conversationID;
 @property (nonatomic, assign) NSInteger conversationType;
+@property (nonatomic, assign) NSInteger cmdType;
+@property (nonatomic, copy) NSString *messageScene;
+- (instancetype)initWithStreakModel:(id)model;
 @end
 
 @interface KyoTokAWEStreakView : UIView
@@ -182,14 +186,28 @@ static BOOL KyoTokShouldApplyVisualToView(KyoTokAWEStreakView *view, KyoTokAWESt
     return !KyoTokIsInFeedAuthorView(view);
 }
 
+static NSString *KyoTokCurrentVisualSignature(void) {
+    return [NSString stringWithFormat:@"%ld|%@",
+            (long)[KyoTokSettings visualStreakDays],
+            [KyoTokSettings visualStreakMode] ?: @""];
+}
+
 static id KyoTokBuildVisualViewInfo(id origInfo) {
     Class infoCls = objc_getClass("AWEStreakViewInfo");
-    if (!infoCls) return nil;
+    // AWEStreakViewInfo is a Swift class whose -[init] unconditionally traps via fatalError.
+    if (!infoCls || ![infoCls instancesRespondToSelector:@selector(initWithStreakModel:)]) return nil;
     NSInteger days = [KyoTokSettings visualStreakDays];
     NSInteger level = KyoTokStreakLevelForDays(days);
     NSInteger status = KyoTokResolvedOngoingStreakStatus();
 
-    KyoTokAWEStreakViewInfo *fake = [[infoCls alloc] init];
+    KyoTokAWEStreakViewInfo *fake = nil;
+    @try {
+        fake = [(KyoTokAWEStreakViewInfo *)[infoCls alloc] initWithStreakModel:nil];
+    } @catch (__unused NSException *ex) {
+        return nil;
+    }
+    if (!fake) return nil;
+
     if ([fake respondsToSelector:@selector(setDays:)]) [fake setDays:days];
     if ([fake respondsToSelector:@selector(setStatus:)]) [fake setStatus:status];
     if ([fake respondsToSelector:@selector(setStreakLevel:)]) [fake setStreakLevel:level];
@@ -197,12 +215,25 @@ static id KyoTokBuildVisualViewInfo(id origInfo) {
     if (origInfo) {
         if ([origInfo respondsToSelector:@selector(conversationID)] &&
             [fake respondsToSelector:@selector(setConversationID:)]) {
-            NSString *cid = [(KyoTokAWEStreakViewInfo *)origInfo conversationID];
-            if (cid.length > 0) [fake setConversationID:cid];
+            id cid = [(KyoTokAWEStreakViewInfo *)origInfo conversationID];
+            if ([cid isKindOfClass:[NSString class]] && [(NSString *)cid length] > 0) {
+                [fake setConversationID:(NSString *)cid];
+            }
         }
         if ([origInfo respondsToSelector:@selector(conversationType)] &&
             [fake respondsToSelector:@selector(setConversationType:)]) {
             [fake setConversationType:[(KyoTokAWEStreakViewInfo *)origInfo conversationType]];
+        }
+        if ([origInfo respondsToSelector:@selector(cmdType)] &&
+            [fake respondsToSelector:@selector(setCmdType:)]) {
+            [fake setCmdType:[(KyoTokAWEStreakViewInfo *)origInfo cmdType]];
+        }
+        if ([origInfo respondsToSelector:@selector(messageScene)] &&
+            [fake respondsToSelector:@selector(setMessageScene:)]) {
+            id scene = [(KyoTokAWEStreakViewInfo *)origInfo messageScene];
+            if ([scene isKindOfClass:[NSString class]] && [(NSString *)scene length] > 0) {
+                [fake setMessageScene:(NSString *)scene];
+            }
         }
     }
     return fake;
@@ -251,7 +282,7 @@ static void KyoTokEnsureVisualFlameAppearance(KyoTokAWEStreakView *view) {
     if (view.alpha < 0.05) view.alpha = 1.0;
 }
 
-static void KyoTokApplyVisualToStreakView(KyoTokAWEStreakView *view) {
+static void KyoTokApplyVisualToStreakView(KyoTokAWEStreakView *view, BOOL force) {
     if (!view || KyoTokStreakApplyDepth > 0) return;
     KyoTokWeakAdd(KyoTokTrackedStreakViews(), view);
 
@@ -261,6 +292,17 @@ static void KyoTokApplyVisualToStreakView(KyoTokAWEStreakView *view) {
     }
     id origInfo = objc_getAssociatedObject(view, KyoTokOrigStreakViewInfoKey);
     BOOL shouldApply = KyoTokShouldApplyVisualToView(view, (KyoTokAWEStreakViewInfo *)origInfo);
+    BOOL wasApplied = [objc_getAssociatedObject(view, KyoTokStreakAppliedVisualKey) boolValue];
+    NSString *sig = shouldApply ? KyoTokCurrentVisualSignature() : nil;
+    if (!force) {
+        if (shouldApply && wasApplied &&
+            [objc_getAssociatedObject(view, KyoTokStreakAppliedSigKey) isEqualToString:sig]) {
+            return;
+        }
+        if (!shouldApply && !wasApplied) {
+            return;
+        }
+    }
 
     KyoTokStreakApplyDepth++;
     @try {
@@ -271,11 +313,13 @@ static void KyoTokApplyVisualToStreakView(KyoTokAWEStreakView *view) {
             }
             KyoTokEnsureVisualFlameAppearance(view);
             objc_setAssociatedObject(view, KyoTokStreakAppliedVisualKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(view, KyoTokStreakAppliedSigKey, sig, OBJC_ASSOCIATION_COPY_NONATOMIC);
             if ([view respondsToSelector:@selector(reloadLayout)]) [view reloadLayout];
             [view invalidateIntrinsicContentSize];
             [view.superview setNeedsLayout];
-        } else if ([objc_getAssociatedObject(view, KyoTokStreakAppliedVisualKey) boolValue]) {
+        } else if (wasApplied) {
             objc_setAssociatedObject(view, KyoTokStreakAppliedVisualKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(view, KyoTokStreakAppliedSigKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
             if ([view respondsToSelector:@selector(updateWithViewInfo:)]) {
                 [view updateWithViewInfo:origInfo];
             }
@@ -294,39 +338,51 @@ static void KyoTokApplyVisualToStreakView(KyoTokAWEStreakView *view) {
     }
 }
 
-static void KyoTokApplyVisualToStreakHost(UIView *host) {
-    if (!host) return;
-    if ([host isKindOfClass:objc_getClass("AWEStreakView")]) {
-        KyoTokApplyVisualToStreakView((KyoTokAWEStreakView *)host);
-        return;
-    }
-    UIView *inner = KyoTokStreakReadIvar(host, "innerView");
-    if (!inner) inner = KyoTokStreakReadIvar(host, "streakView");
-    if (inner && [inner isKindOfClass:objc_getClass("AWEStreakView")]) {
-        KyoTokApplyVisualToStreakView((KyoTokAWEStreakView *)inner);
-        if ([KyoTokSettings boolForKey:@"visual_streaks"] &&
-            [[KyoTokSettings visualStreakMode] isEqualToString:@"all"] &&
-            !KyoTokIsInFeedAuthorView(host)) {
-            host.hidden = NO;
-            if (host.alpha < 0.05) host.alpha = 1.0;
-            [host invalidateIntrinsicContentSize];
+static void KyoTokApplyVisualToStreakHost(UIView *host, BOOL force) {
+    if (!host || KyoTokStreakApplyDepth > 0) return;
+    Class streakViewCls = objc_getClass("AWEStreakView");
+    if (!streakViewCls) return;
+    UIView *cur = host;
+    for (int depth = 0; cur && depth < 4; depth++) {
+        if ([cur isKindOfClass:streakViewCls]) {
+            KyoTokApplyVisualToStreakView((KyoTokAWEStreakView *)cur, force);
+            if (cur != host &&
+                [KyoTokSettings boolForKey:@"visual_streaks"] &&
+                [[KyoTokSettings visualStreakMode] isEqualToString:@"all"] &&
+                !KyoTokIsInFeedAuthorView(host)) {
+                BOOL changed = NO;
+                if (host.hidden) {
+                    host.hidden = NO;
+                    changed = YES;
+                }
+                if (host.alpha < 0.05) {
+                    host.alpha = 1.0;
+                    changed = YES;
+                }
+                if (changed) {
+                    [host invalidateIntrinsicContentSize];
+                }
+            }
+            return;
         }
-        return;
+        UIView *inner = KyoTokStreakReadIvar(cur, "innerView");
+        if (!inner) inner = KyoTokStreakReadIvar(cur, "streakView");
+        if (!inner || inner == cur || inner == host) return;
+        cur = inner;
     }
-    if (inner) KyoTokApplyVisualToStreakHost(inner);
 }
 
 void KyoTokApplyLiveVisualStreaks(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         for (KyoTokAWEStreakView *sv in KyoTokWeakAll(KyoTokTrackedStreakViews())) {
-            KyoTokApplyVisualToStreakView(sv);
+            KyoTokApplyVisualToStreakView(sv, NO);
         }
         for (KyoTokAWEManagedStreakView *mv in KyoTokWeakAll(KyoTokTrackedManagedStreakViews())) {
-            KyoTokApplyVisualToStreakHost(mv);
+            KyoTokApplyVisualToStreakHost(mv, NO);
         }
         for (KyoTokAWEIMMessageTitleView *tv in KyoTokWeakAll(KyoTokTrackedTitleViews())) {
             UIView *sv = [tv respondsToSelector:@selector(streakView)] ? [tv streakView] : nil;
-            if (sv) KyoTokApplyVisualToStreakHost(sv);
+            if (sv) KyoTokApplyVisualToStreakHost(sv, NO);
         }
     });
 }
@@ -337,10 +393,10 @@ void KyoTokApplyLiveVisualStreaks(void) {
 
 - (void)layoutSubviews {
     %orig;
+    if (KyoTokStreakApplyDepth > 0) return;
     KyoTokWeakAdd(KyoTokTrackedStreakViews(), (KyoTokAWEStreakView *)self);
-    if ([KyoTokSettings boolForKey:@"visual_streaks"] &&
-        ![objc_getAssociatedObject(self, KyoTokStreakAppliedVisualKey) boolValue]) {
-        KyoTokApplyVisualToStreakView((KyoTokAWEStreakView *)self);
+    if ([KyoTokSettings boolForKey:@"visual_streaks"]) {
+        KyoTokApplyVisualToStreakView((KyoTokAWEStreakView *)self, NO);
     }
 }
 
@@ -353,15 +409,18 @@ void KyoTokApplyLiveVisualStreaks(void) {
     KyoTokSaveOrigViewInfo((KyoTokAWEStreakView *)self, viewInfo);
     if (!KyoTokShouldApplyVisualToView((KyoTokAWEStreakView *)self, (KyoTokAWEStreakViewInfo *)viewInfo)) {
         objc_setAssociatedObject(self, KyoTokStreakAppliedVisualKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, KyoTokStreakAppliedSigKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
         %orig(viewInfo);
         return;
     }
     id fakeInfo = KyoTokBuildVisualViewInfo(viewInfo);
+    NSString *sig = KyoTokCurrentVisualSignature();
     KyoTokStreakApplyDepth++;
     @try {
         %orig(fakeInfo ?: viewInfo);
         KyoTokEnsureVisualFlameAppearance((KyoTokAWEStreakView *)self);
         objc_setAssociatedObject(self, KyoTokStreakAppliedVisualKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, KyoTokStreakAppliedSigKey, sig, OBJC_ASSOCIATION_COPY_NONATOMIC);
     } @finally {
         KyoTokStreakApplyDepth--;
     }
@@ -377,7 +436,7 @@ void KyoTokApplyLiveVisualStreaks(void) {
     @try {
         id realInfo = [self respondsToSelector:@selector(viewInfo)] ? [self viewInfo] : nil;
         KyoTokSaveOrigViewInfo((KyoTokAWEStreakView *)self, realInfo);
-        KyoTokApplyVisualToStreakView((KyoTokAWEStreakView *)self);
+        KyoTokApplyVisualToStreakView((KyoTokAWEStreakView *)self, YES);
     } @catch (__unused NSException *ex) {}
 }
 
@@ -407,17 +466,19 @@ void KyoTokApplyLiveVisualStreaks(void) {
 
 - (void)updateStreakModel:(id)model {
     %orig(model);
+    if (KyoTokStreakApplyDepth > 0) return;
     KyoTokWeakAdd(KyoTokTrackedManagedStreakViews(), (KyoTokAWEManagedStreakView *)self);
     if ([KyoTokSettings boolForKey:@"visual_streaks"]) {
-        KyoTokApplyVisualToStreakHost((UIView *)self);
+        KyoTokApplyVisualToStreakHost((UIView *)self, YES);
     }
 }
 
 - (void)layoutSubviews {
     %orig;
+    if (KyoTokStreakApplyDepth > 0) return;
     KyoTokWeakAdd(KyoTokTrackedManagedStreakViews(), (KyoTokAWEManagedStreakView *)self);
     if ([KyoTokSettings boolForKey:@"visual_streaks"]) {
-        KyoTokApplyVisualToStreakHost((UIView *)self);
+        KyoTokApplyVisualToStreakHost((UIView *)self, NO);
     }
 }
 
@@ -427,19 +488,21 @@ void KyoTokApplyLiveVisualStreaks(void) {
 
 - (void)p_configStreakView {
     %orig;
+    if (KyoTokStreakApplyDepth > 0) return;
     KyoTokWeakAdd(KyoTokTrackedTitleViews(), (KyoTokAWEIMMessageTitleView *)self);
     if ([KyoTokSettings boolForKey:@"visual_streaks"]) {
         UIView *sv = [self respondsToSelector:@selector(streakView)] ? [self streakView] : nil;
-        if (sv) KyoTokApplyVisualToStreakHost(sv);
+        if (sv) KyoTokApplyVisualToStreakHost(sv, NO);
     }
 }
 
 - (void)configWithViewModel:(id)viewModel {
     %orig(viewModel);
+    if (KyoTokStreakApplyDepth > 0) return;
     KyoTokWeakAdd(KyoTokTrackedTitleViews(), (KyoTokAWEIMMessageTitleView *)self);
     if ([KyoTokSettings boolForKey:@"visual_streaks"]) {
         UIView *sv = [self respondsToSelector:@selector(streakView)] ? [self streakView] : nil;
-        if (sv) KyoTokApplyVisualToStreakHost(sv);
+        if (sv) KyoTokApplyVisualToStreakHost(sv, NO);
     }
 }
 
@@ -453,8 +516,9 @@ void KyoTokApplyLiveVisualStreaks(void) {
 
 - (void)layoutSubviews {
     %orig;
+    if (KyoTokStreakApplyDepth > 0) return;
     if ([KyoTokSettings boolForKey:@"visual_streaks"]) {
-        KyoTokApplyVisualToStreakHost((UIView *)self);
+        KyoTokApplyVisualToStreakHost((UIView *)self, NO);
     }
 }
 
