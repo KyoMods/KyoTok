@@ -231,58 +231,96 @@ if [[ -d "$app/PlugIns" ]]; then
         plugin_infos+=("$f")
     done < <(find "$app/PlugIns" -mindepth 2 -maxdepth 2 -name 'Info.plist' -print0 | sort -z)
 fi
-replacements=("$main" "$lib" "$app/Info.plist" "${plugin_infos[@]}" "${icon_files[@]}")
-strip_plugin_sigs=0
-if [[ "${#plugin_infos[@]}" -gt 0 ]]; then
-    strip_plugin_sigs=1
-fi
+# Strip the old signing metadata from all nested framework and extension executables.
+# The resulting archive can be signed as a unit with the installer's own profile.
+python3 - "$sourceIPA" "$app" > nested-executables.list <<'PYCODE'
+import plistlib, sys, zipfile
+source, app = sys.argv[1:]
+with zipfile.ZipFile(source) as ipa:
+    names = set(ipa.namelist())
+    binaries = set()
+    for name in names:
+        if not name.startswith(f'{app}/'):
+            continue
+        if name.endswith(('.appex/Info.plist', '.framework/Info.plist')):
+            executable = plistlib.loads(ipa.read(name))['CFBundleExecutable']
+            assert executable and '/' not in executable and executable not in ('.', '..')
+            path = name.rsplit('/', 1)[0] + '/' + executable
+            assert path in names, f'Bundle executable missing: {path}'
+            binaries.add(path)
+        elif name.endswith('.dylib'):
+            binaries.add(name)
+    for path in sorted(binaries):
+        sys.stdout.buffer.write(path.encode('utf-8') + b'\0')
+PYCODE
+nested_executables=()
+while IFS= read -r -d '' executable; do
+    unzip -q "$sourceIPA" "$executable"
+    ldid -r "$executable"
+    nested_executables+=("$executable")
+done < nested-executables.list
+
+replacements=("$main" "$lib" "$app/Info.plist" "${plugin_infos[@]}" "${icon_files[@]}" "${nested_executables[@]}")
 if command -v zip >/dev/null 2>&1; then
-    if [[ "$strip_plugin_sigs" -eq 1 ]]; then
-        zip -q "$sourceIPA" --out unsigned.ipa -d "$app/_CodeSignature/*" "$app/PlugIns/*/_CodeSignature/*"
+    if zip -q "$sourceIPA" --out unsigned.ipa -d "$app/*_CodeSignature/*" "$app/*embedded.mobileprovision"; then
+        :
     else
-        zip -q "$sourceIPA" --out unsigned.ipa -d "$app/_CodeSignature/*"
+        result=$?
+        if [[ "$result" -ne 12 ]]; then exit "$result"; fi
+        cp -- "$sourceIPA" unsigned.ipa
     fi
     zip -q unsigned.ipa "${replacements[@]}"
 else
-    python3 - "$sourceIPA" unsigned.ipa "$app" "$strip_plugin_sigs" "${replacements[@]}" <<'PY'
-import sys, os, zipfile
-src_path, dst_path, app_prefix, strip_plugins, *replacements = sys.argv[1:]
-main_sig = f'{app_prefix}/_CodeSignature/'
-plugin_prefix = f'{app_prefix}/PlugIns/'
-do_strip_plugins = strip_plugins == '1'
+    python3 - "$sourceIPA" unsigned.ipa "$app" "${replacements[@]}" <<'PYCODE'
+import os, shutil, sys, zipfile
+src_path, dst_path, app_prefix, *replacements = sys.argv[1:]
 replace_set = set(replacements)
 with zipfile.ZipFile(src_path, 'r') as zin, zipfile.ZipFile(dst_path, 'w') as zout:
     for info in zin.infolist():
-        if info.filename.startswith(main_sig) or info.filename in replace_set:
+        name = info.filename
+        if name in replace_set or (name.startswith(f'{app_prefix}/') and
+                                   ('/_CodeSignature/' in name or name.endswith('/embedded.mobileprovision'))):
             continue
-        if do_strip_plugins and info.filename.startswith(plugin_prefix) and '/_CodeSignature/' in info.filename:
-            continue
-        zout.writestr(info, zin.read(info.filename), compress_type=info.compress_type)
+        with zin.open(info) as src, zout.open(info, 'w') as dst:
+            shutil.copyfileobj(src, dst)
     for rel in replacements:
-        zi = zipfile.ZipInfo(rel)
-        mode = 0o100755 if rel.endswith(('TikTok', 'KyoTok.dylib')) else 0o100644
-        zi.external_attr = mode << 16
-        with open(rel, 'rb') as f:
-            zout.writestr(zi, f.read(), compress_type=zipfile.ZIP_DEFLATED)
-PY
+        zout.write(rel, rel, compress_type=zipfile.ZIP_DEFLATED)
+PYCODE
 fi
 if [[ "${#icon_files[@]}" -gt 0 ]]; then
     for icon_rel in "${icon_files[@]}"; do
         test "$(zipinfo -1 unsigned.ipa | grep -Fxc "$icon_rel")" -eq 1
     done
 fi
-python3 - unsigned.ipa "$app" "$bundle_id" <<'PY'
-import sys, zipfile, plistlib
-ipa_path, app_rel, expected_id = sys.argv[1:]
+python3 - unsigned.ipa "$app" "$bundle_id" "$main" "$lib" "${nested_executables[@]}" <<'PY'
+import sys, zipfile, plistlib, struct
+ipa_path, app_rel, expected_id, *executables = sys.argv[1:]
 with zipfile.ZipFile(ipa_path, 'r') as z:
     main_p = plistlib.loads(z.read(f'{app_rel}/Info.plist'))
     assert main_p['CFBundleIdentifier'] == expected_id, f'Unexpected main bundle ID: {main_p["CFBundleIdentifier"]}'
+    assert main_p['CFBundleDisplayName'] == main_p['CFBundleName'] == 'KyoTok'
+    assert main_p['CFBundleExecutable'] == 'TikTok'
     prefix = f'{app_rel}/PlugIns/'
     for name in sorted(z.namelist()):
+        if name.startswith(f'{app_rel}/'):
+            assert '/_CodeSignature/' not in name and not name.endswith('/embedded.mobileprovision'), name
         if name.startswith(prefix) and name.endswith('.appex/Info.plist') and name.count('/') == 4:
             ep = plistlib.loads(z.read(name))
             eid = ep['CFBundleIdentifier']
             assert eid.startswith(f'{expected_id}.'), f'Unexpected extension bundle ID in {name}: {eid}'
+    for name in executables:
+        with z.open(name) as f:
+            magic, cpu, _, _, count, size, _, _ = struct.unpack('<8I', f.read(32))
+            assert (magic, cpu) == (0xfeedfacf, 0x100000c), f'Unexpected Mach-O type: {name}'
+            assert count <= size // 8 and size <= z.getinfo(name).file_size - 32, name
+            commands = f.read(size)
+        offset = 0
+        for _ in range(count):
+            cmd, length = struct.unpack_from('<2I', commands, offset)
+            assert cmd != 0x1d, f'Unexpected LC_CODE_SIGNATURE: {name}'
+            assert length >= 8 and offset + length <= size, f'Malformed load command: {name}'
+            offset += length
+        assert offset == size, f'Malformed load command table: {name}'
 PY
 unzip -tq unsigned.ipa
 unzip -p unsigned.ipa "$main" | cmp - "$main"
