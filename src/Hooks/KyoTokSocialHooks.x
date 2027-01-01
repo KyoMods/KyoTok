@@ -3,7 +3,7 @@
 
 static const void *KyoTokCaptionCopyGestureKey = &KyoTokCaptionCopyGestureKey;
 static const void *KyoTokChatTimeLabelKey = &KyoTokChatTimeLabelKey;
-static BOOL KyoTokBypassGhostRead = NO;
+static __thread BOOL KyoTokBypassGhostRead = NO;
 
 static NSString *KyoTokFormatChatTime(double timestamp) {
     if (timestamp <= 0.0) return nil;
@@ -110,14 +110,14 @@ void KyoTokUpdateChatTimestampForCell(AWEIMUserMessageCellView *cell) {
 void KyoTokMarkAllChatsAsRead(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         NSMutableArray<TIMOConversation *> *unread = [NSMutableArray array];
-        for (TIMOConversation *conv in [KyoTokActiveConversations() allObjects]) {
+        for (TIMOConversation *conv in KyoTokWeakAll(KyoTokActiveConversations())) {
             if ([conv respondsToSelector:@selector(unreadCount)] &&
                 [conv unreadCount] > 0 &&
                 ![unread containsObject:conv]) {
                 [unread addObject:conv];
             }
         }
-        for (TIMOConversationsDataSource *ds in [KyoTokActiveConversationSources() allObjects]) {
+        for (TIMOConversationsDataSource *ds in KyoTokWeakAll(KyoTokActiveConversationSources())) {
             if (![ds respondsToSelector:@selector(currentConversations)]) continue;
             NSArray *list = [ds currentConversations];
             if (![list isKindOfClass:[NSArray class]]) continue;
@@ -758,11 +758,11 @@ static void KyoTokInstallCaptionLongPressIfNeeded(AWEPlayInteractionDescriptionL
 %hook TIMOConversationsDataSource
 
 - (void)updateCurrentConversations:(id)convs notifyWithUpdate:(id)update updateReason:(NSInteger)reason {
-    [KyoTokActiveConversationSources() addObject:self];
+    KyoTokWeakAdd(KyoTokActiveConversationSources(), self);
     if ([convs isKindOfClass:[NSArray class]]) {
         for (id conv in (NSArray *)convs) {
             if ([conv respondsToSelector:@selector(markAllMessagesAsReadWithMode:completion:)]) {
-                [KyoTokActiveConversations() addObject:(TIMOConversation *)conv];
+                KyoTokWeakAdd(KyoTokActiveConversations(), (TIMOConversation *)conv);
             }
         }
     }
@@ -771,10 +771,10 @@ static void KyoTokInstallCaptionLongPressIfNeeded(AWEPlayInteractionDescriptionL
 
 - (void)setCurrentConversations:(id)convs {
     if ([convs isKindOfClass:[NSArray class]]) {
-        [KyoTokActiveConversationSources() addObject:self];
+        KyoTokWeakAdd(KyoTokActiveConversationSources(), self);
         for (id conv in (NSArray *)convs) {
             if ([conv respondsToSelector:@selector(markAllMessagesAsReadWithMode:completion:)]) {
-                [KyoTokActiveConversations() addObject:(TIMOConversation *)conv];
+                KyoTokWeakAdd(KyoTokActiveConversations(), (TIMOConversation *)conv);
             }
         }
     }
@@ -1813,6 +1813,7 @@ void KyoTokScheduleAutoStreakCheck(void) {
 #pragma mark - Auto-Like & Auto-Repost Own Posts (New + Existing)
 
 static BOOL KyoTokOwnBatchBusy = NO;
+static BOOL KyoTokOwnBatchNeedsResweep = NO;
 static NSUInteger KyoTokOwnSweepGen = 0;
 
 static NSHashTable<id> *KyoTokOwnPostsDataManagers(void) {
@@ -1833,7 +1834,51 @@ static NSMutableSet<NSString *> *KyoTokAutoLikedIDs(void) {
     return set;
 }
 
+static NSMutableSet<NSString *> *KyoTokInFlightLikeIDs(void) {
+    static NSMutableSet<NSString *> *set;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        set = [NSMutableSet set];
+    });
+    return set;
+}
+
+static NSMutableSet<NSString *> *KyoTokInFlightRepostIDs(void) {
+    static NSMutableSet<NSString *> *set;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        set = [NSMutableSet set];
+    });
+    return set;
+}
+
+static NSMutableSet<NSString *> *KyoTokPublishPipelineIDs(void) {
+    static NSMutableSet<NSString *> *set;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        set = [NSMutableSet set];
+    });
+    return set;
+}
+
 static NSString * const KyoTokAutoRepostedDefaultsKey = @"KyoTok.autoRepostedIDs";
+
+static BOOL KyoTokHasConfirmedLikedID(NSString *itemID) {
+    if (!itemID.length) return YES;
+    NSMutableSet<NSString *> *set = KyoTokAutoLikedIDs();
+    @synchronized(set) {
+        return [set containsObject:itemID];
+    }
+}
+
+static void KyoTokMarkConfirmedLikedID(NSString *itemID) {
+    if (!itemID.length) return;
+    NSMutableSet<NSString *> *set = KyoTokAutoLikedIDs();
+    @synchronized(set) {
+        if (set.count > 400) [set removeAllObjects];
+        [set addObject:itemID];
+    }
+}
 
 static BOOL KyoTokHasAutoRepostedID(NSString *itemID) {
     if (!itemID.length) return YES;
@@ -1844,91 +1889,164 @@ static BOOL KyoTokHasAutoRepostedID(NSString *itemID) {
 static void KyoTokMarkAutoRepostedID(NSString *itemID) {
     if (!itemID.length) return;
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
-    NSMutableArray *arr = [[ud arrayForKey:KyoTokAutoRepostedDefaultsKey] mutableCopy] ?: [NSMutableArray array];
-    if (![arr containsObject:itemID]) {
-        [arr addObject:itemID];
-        if (arr.count > 400) {
-            [arr removeObjectsInRange:NSMakeRange(0, arr.count - 400)];
+    @synchronized(ud) {
+        NSMutableArray *arr = [[ud arrayForKey:KyoTokAutoRepostedDefaultsKey] mutableCopy] ?: [NSMutableArray array];
+        if (![arr containsObject:itemID]) {
+            [arr addObject:itemID];
+            if (arr.count > 400) {
+                [arr removeObjectsInRange:NSMakeRange(0, arr.count - 400)];
+            }
+            [ud setObject:arr forKey:KyoTokAutoRepostedDefaultsKey];
         }
-        [ud setObject:arr forKey:KyoTokAutoRepostedDefaultsKey];
     }
 }
 
-static BOOL KyoTokAwemeAlreadyRepostedByMe(NSString *itemID) {
+static NSString *KyoTokOwnCurrentUserID(void) {
+    Class svcCls = objc_getClass("AWEUserService");
+    if (svcCls && [svcCls respondsToSelector:@selector(sharedService)]) {
+        @try {
+            AWEUserService *svc = [svcCls sharedService];
+            AWEUserModel *me = [svc respondsToSelector:@selector(currentLoginUser)] ? [svc currentLoginUser] : nil;
+            NSString *uid = [me respondsToSelector:@selector(userID)] ? [me userID] : nil;
+            if (!uid.length && [me respondsToSelector:@selector(uid)]) uid = [me uid];
+            if ([uid isKindOfClass:[NSString class]] && uid.length > 0) return uid;
+        } @catch (__unused NSException *ex) {}
+    }
+    return nil;
+}
+
+static BOOL KyoTokIsNumericItemID(NSString *itemID) {
+    if (![itemID isKindOfClass:[NSString class]] || itemID.length < 8) return NO;
+    for (NSUInteger i = 0; i < itemID.length; i++) {
+        unichar c = [itemID characterAtIndex:i];
+        if (c < '0' || c > '9') return NO;
+    }
+    return YES;
+}
+
+static BOOL KyoTokIsEligibleOwnAweme(id obj, BOOL forRepost, NSString **outItemID) {
+    if (!obj || ![obj respondsToSelector:@selector(itemID)]) return NO;
+    AWEAwemeModel *aweme = (AWEAwemeModel *)obj;
+    NSString *itemID = nil;
+    @try {
+        itemID = [aweme itemID];
+    } @catch (__unused NSException *ex) {
+        return NO;
+    }
+    if (!KyoTokIsNumericItemID(itemID)) return NO;
+
+    @try {
+        if ([aweme respondsToSelector:@selector(isDraft)] && [aweme isDraft]) return NO;
+        if ([aweme respondsToSelector:@selector(isStory)] && [aweme isStory]) return NO;
+        if ([aweme respondsToSelector:@selector(isTikTokStory)] && [aweme isTikTokStory]) return NO;
+        if ([aweme respondsToSelector:@selector(isStoryCard)] && [aweme isStoryCard]) return NO;
+        if ([aweme respondsToSelector:@selector(isStoryEntrance)] && [aweme isStoryEntrance]) return NO;
+        if ([aweme respondsToSelector:@selector(isStoryPublishing)] && [aweme isStoryPublishing]) return NO;
+        if ([aweme respondsToSelector:@selector(isStoryPublishFailed)] && [aweme isStoryPublishFailed]) return NO;
+        if ([aweme respondsToSelector:@selector(now_isPublishFailed)] && [aweme now_isPublishFailed]) return NO;
+        if ([aweme respondsToSelector:@selector(awemeType)]) {
+            NSInteger type = [aweme awemeType];
+            if (type == 220 || type == 230 || type == 250) return NO;
+        }
+
+        NSString *myUID = KyoTokOwnCurrentUserID();
+        if (myUID.length > 0 && [aweme respondsToSelector:@selector(author)]) {
+            AWEUserModel *author = [aweme author];
+            NSString *authorUID = [author respondsToSelector:@selector(userID)] ? [author userID] : nil;
+            if (!authorUID.length && [author respondsToSelector:@selector(uid)]) authorUID = [author uid];
+            if ([authorUID isKindOfClass:[NSString class]] && authorUID.length > 0 &&
+                ![authorUID isEqualToString:myUID]) {
+                return NO;
+            }
+        }
+
+        if ([aweme respondsToSelector:@selector(status)]) {
+            AWEAwemeStatusModel *st = [aweme status];
+            if (st) {
+                if ([st respondsToSelector:@selector(deleted)] && [st deleted]) return NO;
+                if ([st respondsToSelector:@selector(isProhibited)] && [st isProhibited]) return NO;
+                if (forRepost) {
+                    if (([st respondsToSelector:@selector(isPrivate)] && [st isPrivate]) ||
+                        ([st respondsToSelector:@selector(isSelfSeeing)] && [st isSelfSeeing]) ||
+                        ([st respondsToSelector:@selector(isNotPublic)] && [st isNotPublic])) {
+                        return NO;
+                    }
+                }
+            }
+        }
+    } @catch (__unused NSException *ex) {}
+
+    if (outItemID) *outItemID = itemID;
+    return YES;
+}
+
+static BOOL KyoTokAwemeAlreadyLikedByMe(AWEAwemeModel *aweme, NSString *itemID) {
+    if (!aweme || !itemID.length) return YES;
+    @try {
+        if ([aweme respondsToSelector:@selector(userDigged)] && [aweme userDigged]) {
+            KyoTokMarkConfirmedLikedID(itemID);
+            return YES;
+        }
+    } @catch (__unused NSException *ex) {}
+    return KyoTokHasConfirmedLikedID(itemID);
+}
+
+static BOOL KyoTokAwemeAlreadyRepostedByMe(AWEAwemeModel *aweme, NSString *itemID) {
     if (!itemID.length) return YES;
     if (KyoTokHasAutoRepostedID(itemID)) return YES;
+    @try {
+        if (aweme && [aweme respondsToSelector:@selector(upvoteInfo)]) {
+            TTKUpvoteInfo *info = [aweme upvoteInfo];
+            if (info && [info respondsToSelector:@selector(userUpvoted)] && [info userUpvoted]) {
+                KyoTokMarkAutoRepostedID(itemID);
+                return YES;
+            }
+        }
+    } @catch (__unused NSException *ex) {}
     Class upvoteCls = objc_getClass("TTKUpvoteDataController");
     if (upvoteCls && [upvoteCls respondsToSelector:@selector(findCacheDataControllerWithAwemeId:)]) {
         @try {
             TTKUpvoteDataController *dc = [upvoteCls findCacheDataControllerWithAwemeId:itemID];
             if (dc) {
-                if ([dc respondsToSelector:@selector(haveMyUpvote)] && [dc haveMyUpvote]) return YES;
-                if ([dc respondsToSelector:@selector(haveMyVideoRepost)] && [dc haveMyVideoRepost]) return YES;
+                if (([dc respondsToSelector:@selector(haveMyUpvote)] && [dc haveMyUpvote]) ||
+                    ([dc respondsToSelector:@selector(haveMyVideoRepost)] && [dc haveMyVideoRepost])) {
+                    KyoTokMarkAutoRepostedID(itemID);
+                    return YES;
+                }
             }
         } @catch (__unused NSException *ex) {}
     }
     return NO;
 }
 
-static BOOL KyoTokAttemptAutoRepost(AWEAwemeModel *aweme, NSString *itemID) {
-    if (KyoTokAwemeAlreadyRepostedByMe(itemID)) return NO;
+static void KyoTokPerformAutoLike(AWEAwemeModel *aweme,
+                                  NSString *itemID,
+                                  void (^completion)(BOOL didLike, BOOL retryable)) {
+    if (!aweme || !itemID.length || KyoTokAwemeAlreadyLikedByMe(aweme, itemID)) {
+        if (completion) completion(NO, NO);
+        return;
+    }
 
-    Class pubCls = objc_getClass("TTKRepostPublisher");
-    if (pubCls && [pubCls respondsToSelector:@selector(shared)]) {
-        @try {
-            TTKRepostPublisher *pub = [pubCls shared];
-            if ([pub respondsToSelector:@selector(publishModelWithAwemeModel:)] &&
-                [pub respondsToSelector:@selector(publishWithModel:)]) {
-                id pm = [pub publishModelWithAwemeModel:aweme];
-                if (pm) {
-                    [pub publishWithModel:pm];
-                    KyoTokMarkAutoRepostedID(itemID);
-                    os_log(OS_LOG_DEFAULT, "KyoTok auto-repost via TTKRepostPublisher %{public}@", itemID);
-                    return YES;
-                }
-            }
-        } @catch (NSException *ex) {
-            os_log_error(OS_LOG_DEFAULT, "KyoTok auto-repost publisher failed: %{public}@", ex.reason ?: @"?");
+    NSMutableSet<NSString *> *inFlight = KyoTokInFlightLikeIDs();
+    @synchronized(inFlight) {
+        if ([inFlight containsObject:itemID]) {
+            if (completion) completion(NO, NO);
+            return;
         }
+        [inFlight addObject:itemID];
     }
 
-    Class upvoteCls = objc_getClass("TTKUpvoteDataController");
-    if (upvoteCls && [upvoteCls respondsToSelector:@selector(dataControllerWithAwemeId:)]) {
-        @try {
-            TTKUpvoteDataController *dc = [upvoteCls dataControllerWithAwemeId:itemID];
-            if (dc) {
-                if (([dc respondsToSelector:@selector(haveMyUpvote)] && [dc haveMyUpvote]) ||
-                    ([dc respondsToSelector:@selector(haveMyVideoRepost)] && [dc haveMyVideoRepost])) {
-                    KyoTokMarkAutoRepostedID(itemID);
-                    return NO;
-                }
-                if ([dc respondsToSelector:@selector(createMyUpvote)] &&
-                    [dc respondsToSelector:@selector(publishUpvoteWithModel:)]) {
-                    id model = [dc createMyUpvote];
-                    if (model) {
-                        [dc publishUpvoteWithModel:model];
-                        KyoTokMarkAutoRepostedID(itemID);
-                        os_log(OS_LOG_DEFAULT, "KyoTok auto-repost via TTKUpvoteDataController %{public}@", itemID);
-                        return YES;
-                    }
-                }
+    __block BOOL finished = NO;
+    void (^finish)(BOOL, BOOL) = ^(BOOL didLike, BOOL retryable) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (finished) return;
+            finished = YES;
+            @synchronized(inFlight) {
+                [inFlight removeObject:itemID];
             }
-        } @catch (NSException *ex) {
-            os_log_error(OS_LOG_DEFAULT, "KyoTok auto-repost upvoteDC failed: %{public}@", ex.reason ?: @"?");
-        }
-    }
-    return NO;
-}
-
-static BOOL KyoTokAttemptAutoLike(AWEAwemeModel *aweme, NSString *itemID) {
-    if (!aweme || !itemID.length) return NO;
-    if ([aweme respondsToSelector:@selector(userDigged)] && [aweme userDigged]) return NO;
-    NSMutableSet<NSString *> *liked = KyoTokAutoLikedIDs();
-    @synchronized(liked) {
-        if ([liked containsObject:itemID]) return NO;
-        if (liked.count > 400) [liked removeAllObjects];
-        [liked addObject:itemID];
-    }
+            if (completion) completion(didLike, retryable);
+        });
+    };
 
     NSString *originItemID = nil;
     @try {
@@ -1939,45 +2057,193 @@ static BOOL KyoTokAttemptAutoLike(AWEAwemeModel *aweme, NSString *itemID) {
     Class awemeMgrCls = objc_getClass("AWEAwemeManager");
     if (!awemeMgrCls ||
         ![awemeMgrCls respondsToSelector:@selector(interactAwemeItem:originItemWithID:action:adExtraData:referString:completion:)]) {
-        return NO;
+        finish(NO, NO);
+        return;
     }
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        finish(NO, YES);
+    });
+
     @try {
+        // action:1 sends explicit digg (like), never toggles off an existing like.
         [(id)awemeMgrCls interactAwemeItem:aweme
                           originItemWithID:targetOriginID
                                     action:1
                                adExtraData:nil
                                referString:@"personal_homepage"
                                 completion:^(id response, NSError *error) {
-            if (!error && [aweme respondsToSelector:@selector(setUserDigged:)]) {
+            if (!error) {
+                KyoTokMarkConfirmedLikedID(itemID);
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    [aweme setUserDigged:YES];
+                    if ([aweme respondsToSelector:@selector(setUserDigged:)]) {
+                        [aweme setUserDigged:YES];
+                    }
                 });
+                os_log(OS_LOG_DEFAULT, "KyoTok auto-like own %{public}@ succeeded resp=%{public}@",
+                       itemID, response ? NSStringFromClass([response class]) : @"nil");
+                finish(YES, NO);
+            } else {
+                os_log_error(OS_LOG_DEFAULT, "KyoTok auto-like own %{public}@ failed code=%ld err=%{public}@",
+                             itemID, (long)error.code, error.localizedDescription ?: @"?");
+                finish(NO, YES);
             }
-            os_log(OS_LOG_DEFAULT, "KyoTok auto-like own %{public}@ resp=%{public}@ err=%{public}@",
-                   itemID, response ? NSStringFromClass([response class]) : @"nil",
-                   error.localizedDescription ?: @"ok");
         }];
-        return YES;
     } @catch (NSException *ex) {
-        os_log_error(OS_LOG_DEFAULT, "KyoTok auto-like failed: %{public}@", ex.reason ?: @"?");
-        return NO;
+        os_log_error(OS_LOG_DEFAULT, "KyoTok auto-like exception: %{public}@", ex.reason ?: @"?");
+        finish(NO, NO);
     }
 }
 
-static BOOL KyoTokIsRealPublishedAweme(id obj, NSString **outItemID) {
-    if (!obj || ![obj respondsToSelector:@selector(itemID)]) return NO;
-    NSString *itemID = nil;
-    @try {
-        itemID = [(AWEAwemeModel *)obj itemID];
-    } @catch (__unused NSException *ex) {
-        return NO;
+static void KyoTokPerformAutoRepost(AWEAwemeModel *aweme,
+                                    NSString *itemID,
+                                    void (^completion)(BOOL didRepost, BOOL retryable)) {
+    if (!aweme || !itemID.length || !KyoTokIsEligibleOwnAweme(aweme, YES, NULL) ||
+        KyoTokAwemeAlreadyRepostedByMe(aweme, itemID)) {
+        if (completion) completion(NO, NO);
+        return;
     }
-    if (![itemID isKindOfClass:[NSString class]] || itemID.length < 8) return NO;
-    // Skip local draft placeholders (non-numeric IDs).
-    unichar first = [itemID characterAtIndex:0];
-    if (first < '0' || first > '9') return NO;
-    if (outItemID) *outItemID = itemID;
-    return YES;
+
+    NSMutableSet<NSString *> *inFlight = KyoTokInFlightRepostIDs();
+    @synchronized(inFlight) {
+        if ([inFlight containsObject:itemID]) {
+            if (completion) completion(NO, NO);
+            return;
+        }
+        [inFlight addObject:itemID];
+    }
+
+    __block BOOL finished = NO;
+    void (^finish)(BOOL, BOOL) = ^(BOOL didRepost, BOOL retryable) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (finished) return;
+            finished = YES;
+            @synchronized(inFlight) {
+                [inFlight removeObject:itemID];
+            }
+            if (completion) completion(didRepost, retryable);
+        });
+    };
+
+    TTKUpvoteDataControllerPublishModel *publishModel = nil;
+    BOOL usePublisher = NO;
+    TTKRepostPublisher *publisher = nil;
+    TTKUpvoteDataController *dc = nil;
+
+    Class pubCls = objc_getClass("TTKRepostPublisher");
+    if (pubCls && [pubCls respondsToSelector:@selector(shared)]) {
+        @try {
+            TTKRepostPublisher *pub = [pubCls shared];
+            if ([pub respondsToSelector:@selector(publishModelWithAwemeModel:)] &&
+                [pub respondsToSelector:@selector(publishWithModel:)]) {
+                id pm = [pub publishModelWithAwemeModel:aweme];
+                if (pm) {
+                    publishModel = (TTKUpvoteDataControllerPublishModel *)pm;
+                    publisher = pub;
+                    usePublisher = YES;
+                }
+            }
+        } @catch (NSException *ex) {
+            os_log_error(OS_LOG_DEFAULT, "KyoTok auto-repost build publisher model failed: %{public}@", ex.reason ?: @"?");
+        }
+    }
+
+    if (!publishModel) {
+        Class upvoteCls = objc_getClass("TTKUpvoteDataController");
+        Class pmCls = objc_getClass("TTKUpvoteDataControllerPublishModel");
+        if (upvoteCls && pmCls && [upvoteCls respondsToSelector:@selector(dataControllerWithAwemeId:)]) {
+            @try {
+                dc = [upvoteCls dataControllerWithAwemeId:itemID];
+                if (dc) {
+                    if (([dc respondsToSelector:@selector(haveMyUpvote)] && [dc haveMyUpvote]) ||
+                        ([dc respondsToSelector:@selector(haveMyVideoRepost)] && [dc haveMyVideoRepost])) {
+                        KyoTokMarkAutoRepostedID(itemID);
+                        finish(NO, NO);
+                        return;
+                    }
+                    if ([dc respondsToSelector:@selector(createMyUpvote)] &&
+                        [dc respondsToSelector:@selector(publishUpvoteWithModel:)]) {
+                        id upvote = [dc createMyUpvote];
+                        TTKUpvoteDataControllerPublishModel *pm = [[pmCls alloc] init];
+                        if (upvote && pm) {
+                            if ([pm respondsToSelector:@selector(setUpvote:)]) [pm setUpvote:upvote];
+                            if ([pm respondsToSelector:@selector(setAwemeModel:)]) [pm setAwemeModel:aweme];
+                            if ([pm respondsToSelector:@selector(setUpvoteType:)]) [pm setUpvoteType:0];
+                            publishModel = pm;
+                        }
+                    }
+                }
+            } @catch (NSException *ex) {
+                os_log_error(OS_LOG_DEFAULT, "KyoTok auto-repost build DC model failed: %{public}@", ex.reason ?: @"?");
+            }
+        }
+    }
+
+    if (!publishModel) {
+        finish(NO, YES);
+        return;
+    }
+
+    // Re-check controller cache right after publishModel creation (never unrepost or double-post).
+    if (KyoTokAwemeAlreadyRepostedByMe(aweme, itemID)) {
+        finish(NO, NO);
+        return;
+    }
+
+    @try {
+        if ([publishModel respondsToSelector:@selector(setNotShowToast:)]) {
+            [publishModel setNotShowToast:YES];
+        }
+        void (^existingCompletion)(NSError *) =
+            [publishModel respondsToSelector:@selector(completion)] ? [publishModel completion] : nil;
+        if ([publishModel respondsToSelector:@selector(setCompletion:)]) {
+            [publishModel setCompletion:^(NSError *error) {
+                if (existingCompletion) existingCompletion(error);
+                if (!error) {
+                    KyoTokMarkAutoRepostedID(itemID);
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        @try {
+                            TTKUpvoteInfo *info = [aweme respondsToSelector:@selector(upvoteInfo)] ? [aweme upvoteInfo] : nil;
+                            if (info && [info respondsToSelector:@selector(setUserUpvoted:)]) {
+                                [info setUserUpvoted:YES];
+                            }
+                        } @catch (__unused NSException *ex) {}
+                    });
+                    os_log(OS_LOG_DEFAULT, "KyoTok auto-repost %{public}@ succeeded", itemID);
+                    finish(YES, NO);
+                } else if (error.code == 2721) {
+                    // TikTok 48.3.0: already reposted.
+                    KyoTokMarkAutoRepostedID(itemID);
+                    os_log(OS_LOG_DEFAULT, "KyoTok auto-repost %{public}@ already exists (2721)", itemID);
+                    finish(NO, NO);
+                } else {
+                    BOOL permanent = (error.code == 2150 || error.code == 3017017);
+                    os_log_error(OS_LOG_DEFAULT, "KyoTok auto-repost %{public}@ failed code=%ld err=%{public}@",
+                                 itemID, (long)error.code, error.localizedDescription ?: @"?");
+                    finish(NO, !permanent);
+                }
+            }];
+        }
+
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15.0 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            finish(NO, YES);
+        });
+
+        if (usePublisher && publisher) {
+            os_log(OS_LOG_DEFAULT, "KyoTok auto-repost sending via TTKRepostPublisher %{public}@", itemID);
+            [publisher publishWithModel:publishModel];
+        } else if (dc) {
+            os_log(OS_LOG_DEFAULT, "KyoTok auto-repost sending via TTKUpvoteDataController %{public}@", itemID);
+            [dc publishUpvoteWithModel:publishModel];
+        } else {
+            finish(NO, NO);
+        }
+    } @catch (NSException *ex) {
+        os_log_error(OS_LOG_DEFAULT, "KyoTok auto-repost publish exception: %{public}@", ex.reason ?: @"?");
+        finish(NO, NO);
+    }
 }
 
 static void KyoTokRunOwnVideosBatch(NSArray<AWEAwemeModel *> *items,
@@ -1999,34 +2265,54 @@ static void KyoTokRunOwnVideosBatch(NSArray<AWEAwemeModel *> *items,
         } else if (manual) {
             [KyoTokGlassPanel showToast:KyoTokL(@"Все загруженные видео уже обработаны", @"All loaded videos already processed")];
         }
+        if (KyoTokOwnBatchNeedsResweep) {
+            KyoTokOwnBatchNeedsResweep = NO;
+            KyoTokProcessOwnVideosNow(NO);
+        }
         return;
     }
 
     AWEAwemeModel *aweme = items[index];
     NSString *itemID = nil;
-    NSUInteger nextLiked = likedCount;
-    NSUInteger nextReposted = repostedCount;
-    BOOL acted = NO;
-    if (KyoTokIsRealPublishedAweme(aweme, &itemID)) {
-        if (doLike && KyoTokAttemptAutoLike(aweme, itemID)) {
-            nextLiked++;
-            acted = YES;
-        }
-        if (doRepost && KyoTokAttemptAutoRepost(aweme, itemID)) {
-            nextReposted++;
-            acted = YES;
-        }
-    }
+    BOOL eligibleLike = doLike && KyoTokIsEligibleOwnAweme(aweme, NO, &itemID) &&
+                        !KyoTokAwemeAlreadyLikedByMe(aweme, itemID);
+    BOOL eligibleRepost = doRepost && KyoTokIsEligibleOwnAweme(aweme, YES, &itemID) &&
+                          !KyoTokAwemeAlreadyRepostedByMe(aweme, itemID);
 
-    if (index + 1 >= items.count) {
-        KyoTokRunOwnVideosBatch(items, index + 1, nextLiked, nextReposted, doLike, doRepost, manual);
+    if (!eligibleLike && !eligibleRepost) {
+        KyoTokRunOwnVideosBatch(items, index + 1, likedCount, repostedCount, doLike, doRepost, manual);
         return;
     }
-    double delay = acted ? 0.85 : 0.05;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        KyoTokRunOwnVideosBatch(items, index + 1, nextLiked, nextReposted, doLike, doRepost, manual);
-    });
+
+    void (^advance)(BOOL, BOOL) = ^(BOOL didLike, BOOL didRepost) {
+        NSUInteger nextLiked = likedCount + (didLike ? 1 : 0);
+        NSUInteger nextReposted = repostedCount + (didRepost ? 1 : 0);
+        if (index + 1 >= items.count) {
+            KyoTokRunOwnVideosBatch(items, index + 1, nextLiked, nextReposted, doLike, doRepost, manual);
+            return;
+        }
+        double delay = (didLike || didRepost) ? 0.65 : 0.15;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            KyoTokRunOwnVideosBatch(items, index + 1, nextLiked, nextReposted, doLike, doRepost, manual);
+        });
+    };
+
+    if (eligibleLike && eligibleRepost) {
+        KyoTokPerformAutoLike(aweme, itemID, ^(BOOL didLike, BOOL retryableLike) {
+            KyoTokPerformAutoRepost(aweme, itemID, ^(BOOL didRepost, BOOL retryableRepost) {
+                advance(didLike, didRepost);
+            });
+        });
+    } else if (eligibleLike) {
+        KyoTokPerformAutoLike(aweme, itemID, ^(BOOL didLike, BOOL retryableLike) {
+            advance(didLike, NO);
+        });
+    } else {
+        KyoTokPerformAutoRepost(aweme, itemID, ^(BOOL didRepost, BOOL retryableRepost) {
+            advance(NO, didRepost);
+        });
+    }
 }
 
 void KyoTokProcessOwnVideosNow(BOOL manual) {
@@ -2034,31 +2320,36 @@ void KyoTokProcessOwnVideosNow(BOOL manual) {
         BOOL doLike = [KyoTokSettings boolForKey:@"auto_like_own"];
         BOOL doRepost = [KyoTokSettings boolForKey:@"auto_repost_own"];
         if (!doLike && !doRepost) return;
-        if (KyoTokOwnBatchBusy) return;
+        if (KyoTokOwnBatchBusy) {
+            KyoTokOwnBatchNeedsResweep = YES;
+            return;
+        }
 
         NSMutableArray<AWEAwemeModel *> *targets = [NSMutableArray array];
         NSMutableSet<NSString *> *seen = [NSMutableSet set];
+        BOOL hasAnyLoadedOwnPost = NO;
 
         for (id dm in KyoTokWeakAll(KyoTokOwnPostsDataManagers())) {
             @try {
                 if ([dm respondsToSelector:@selector(isCurrentUser)] && ![(AWEUserPostsDataManager *)dm isCurrentUser]) {
                     continue;
                 }
-                NSArray *lists[2] = {
+                NSArray *lists[3] = {
                     [dm respondsToSelector:@selector(dataSource)] ? [(AWEUserPostsDataManager *)dm dataSource] : nil,
                     [dm respondsToSelector:@selector(normalDataSource)] ? [(AWEUserPostsDataManager *)dm normalDataSource] : nil,
+                    [dm respondsToSelector:@selector(originDataSource)] ? [(AWEUserPostsDataManager *)dm originDataSource] : nil,
                 };
-                for (int i = 0; i < 2; i++) {
+                for (int i = 0; i < 3; i++) {
                     if (![lists[i] isKindOfClass:[NSArray class]]) continue;
                     for (id obj in lists[i]) {
                         NSString *itemID = nil;
-                        if (!KyoTokIsRealPublishedAweme(obj, &itemID)) continue;
+                        if (!KyoTokIsEligibleOwnAweme(obj, NO, &itemID)) continue;
+                        hasAnyLoadedOwnPost = YES;
                         if ([seen containsObject:itemID]) continue;
                         AWEAwemeModel *aweme = (AWEAwemeModel *)obj;
-                        BOOL needLike = doLike &&
-                            (![aweme respondsToSelector:@selector(userDigged)] || ![aweme userDigged]) &&
-                            ![KyoTokAutoLikedIDs() containsObject:itemID];
-                        BOOL needRepost = doRepost && !KyoTokAwemeAlreadyRepostedByMe(itemID);
+                        BOOL needLike = doLike && !KyoTokAwemeAlreadyLikedByMe(aweme, itemID);
+                        BOOL needRepost = doRepost && KyoTokIsEligibleOwnAweme(aweme, YES, NULL) &&
+                                          !KyoTokAwemeAlreadyRepostedByMe(aweme, itemID);
                         if (needLike || needRepost) {
                             [seen addObject:itemID];
                             [targets addObject:aweme];
@@ -2068,15 +2359,20 @@ void KyoTokProcessOwnVideosNow(BOOL manual) {
             } @catch (__unused NSException *ex) {}
         }
 
-        os_log(OS_LOG_DEFAULT, "KyoTok own-videos sweep targets=%lu (like=%d repost=%d)",
-               (unsigned long)targets.count, doLike, doRepost);
+        os_log(OS_LOG_DEFAULT, "KyoTok own-videos sweep targets=%lu loaded=%d (like=%d repost=%d)",
+               (unsigned long)targets.count, hasAnyLoadedOwnPost, doLike, doRepost);
 
         if (targets.count == 0) {
-            if (manual) [KyoTokGlassPanel showToast:KyoTokL(@"Открой свой профиль для загрузки видео", @"Open your profile to load videos")];
+            if (manual) {
+                [KyoTokGlassPanel showToast:hasAnyLoadedOwnPost
+                    ? KyoTokL(@"Все загруженные видео уже обработаны", @"All loaded videos already processed")
+                    : KyoTokL(@"Открой свой профиль для загрузки видео", @"Open your profile to load videos")];
+            }
             return;
         }
 
         KyoTokOwnBatchBusy = YES;
+        KyoTokOwnBatchNeedsResweep = NO;
         KyoTokRunOwnVideosBatch([targets copy], 0, 0, 0, doLike, doRepost, manual);
     });
 }
@@ -2084,41 +2380,113 @@ void KyoTokProcessOwnVideosNow(BOOL manual) {
 static void KyoTokScheduleOwnVideosSweep(void) {
     if (![KyoTokSettings boolForKey:@"auto_like_own"] && ![KyoTokSettings boolForKey:@"auto_repost_own"]) return;
     NSUInteger gen = ++KyoTokOwnSweepGen;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.4 * NSEC_PER_SEC)),
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
         if (gen != KyoTokOwnSweepGen) return;
         KyoTokProcessOwnVideosNow(NO);
     });
 }
 
+static void KyoTokRunPublishedAwemeAttempt(AWEAwemeModel *aweme,
+                                           NSString *itemID,
+                                           NSUInteger attempt,
+                                           BOOL hadLikeSuccess,
+                                           BOOL hadRepostSuccess) {
+    BOOL doLike = [KyoTokSettings boolForKey:@"auto_like_own"] &&
+                  !hadLikeSuccess &&
+                  !KyoTokAwemeAlreadyLikedByMe(aweme, itemID);
+    BOOL doRepost = [KyoTokSettings boolForKey:@"auto_repost_own"] &&
+                    !hadRepostSuccess &&
+                    KyoTokIsEligibleOwnAweme(aweme, YES, NULL) &&
+                    !KyoTokAwemeAlreadyRepostedByMe(aweme, itemID);
+
+    if (!doLike && !doRepost) {
+        NSMutableSet<NSString *> *pipeline = KyoTokPublishPipelineIDs();
+        @synchronized(pipeline) {
+            [pipeline removeObject:itemID];
+        }
+        if (hadLikeSuccess && hadRepostSuccess) {
+            [KyoTokGlassPanel showToast:KyoTokL(@"Автолайк и авторепост выполнены", @"Auto-like & auto-repost done")];
+        } else if (hadLikeSuccess) {
+            [KyoTokGlassPanel showToast:KyoTokL(@"Автолайк поставлен", @"Auto-liked")];
+        } else if (hadRepostSuccess) {
+            [KyoTokGlassPanel showToast:KyoTokL(@"Авторепост опубликован", @"Auto-repost published")];
+        }
+        return;
+    }
+
+    void (^onStepDone)(BOOL, BOOL, BOOL, BOOL) = ^(BOOL didLike, BOOL retryLike, BOOL didRepost, BOOL retryRepost) {
+        BOOL totalLike = hadLikeSuccess || didLike;
+        BOOL totalRepost = hadRepostSuccess || didRepost;
+        BOOL shouldRetry = (attempt < 2) && (retryLike || retryRepost);
+        if (shouldRetry) {
+            double backoff = (attempt == 0) ? 3.0 : 6.0;
+            os_log(OS_LOG_DEFAULT, "KyoTok publish %{public}@ retry #%lu in %.1fs (like=%d/%d repost=%d/%d)",
+                   itemID, (unsigned long)(attempt + 1), backoff, totalLike, retryLike, totalRepost, retryRepost);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(backoff * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                KyoTokRunPublishedAwemeAttempt(aweme, itemID, attempt + 1, totalLike, totalRepost);
+            });
+            return;
+        }
+        NSMutableSet<NSString *> *pipeline = KyoTokPublishPipelineIDs();
+        @synchronized(pipeline) {
+            [pipeline removeObject:itemID];
+        }
+        if (totalLike && totalRepost) {
+            [KyoTokGlassPanel showToast:KyoTokL(@"Автолайк и авторепост выполнены", @"Auto-like & auto-repost done")];
+        } else if (totalLike) {
+            [KyoTokGlassPanel showToast:KyoTokL(@"Автолайк поставлен", @"Auto-liked")];
+        } else if (totalRepost) {
+            [KyoTokGlassPanel showToast:KyoTokL(@"Авторепост опубликован", @"Auto-repost published")];
+        }
+    };
+
+    if (doLike && doRepost) {
+        KyoTokPerformAutoLike(aweme, itemID, ^(BOOL didLike, BOOL retryLike) {
+            KyoTokPerformAutoRepost(aweme, itemID, ^(BOOL didRepost, BOOL retryRepost) {
+                onStepDone(didLike, retryLike, didRepost, retryRepost);
+            });
+        });
+    } else if (doLike) {
+        KyoTokPerformAutoLike(aweme, itemID, ^(BOOL didLike, BOOL retryLike) {
+            onStepDone(didLike, retryLike, NO, NO);
+        });
+    } else {
+        KyoTokPerformAutoRepost(aweme, itemID, ^(BOOL didRepost, BOOL retryRepost) {
+            onStepDone(NO, NO, didRepost, retryRepost);
+        });
+    }
+}
+
 static void KyoTokHandleOwnPublishedAweme(AWEAwemeModel *aweme, const char *sourceTag) {
     NSString *itemID = nil;
-    if (!KyoTokIsRealPublishedAweme(aweme, &itemID)) return;
+    if (!KyoTokIsEligibleOwnAweme(aweme, NO, &itemID)) return;
     BOOL doLike = [KyoTokSettings boolForKey:@"auto_like_own"];
     BOOL doRepost = [KyoTokSettings boolForKey:@"auto_repost_own"];
     if (!doLike && !doRepost) return;
 
+    NSMutableSet<NSString *> *pipeline = KyoTokPublishPipelineIDs();
+    @synchronized(pipeline) {
+        if ([pipeline containsObject:itemID]) return;
+        if (pipeline.count > 200) [pipeline removeAllObjects];
+        [pipeline addObject:itemID];
+    }
+
     os_log(OS_LOG_DEFAULT, "KyoTok publish detected via %{public}s itemID=%{public}@", sourceTag, itemID);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-        BOOL didLike = doLike ? KyoTokAttemptAutoLike(aweme, itemID) : NO;
-        BOOL didRepost = doRepost ? KyoTokAttemptAutoRepost(aweme, itemID) : NO;
-        if (doRepost && !didRepost && !KyoTokAwemeAlreadyRepostedByMe(itemID)) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)),
-                           dispatch_get_main_queue(), ^{
-                if (KyoTokAttemptAutoRepost(aweme, itemID)) {
-                    [KyoTokGlassPanel showToast:KyoTokL(@"Авторепост опубликован", @"Auto-repost published")];
-                }
-            });
-        }
-        if (didLike && didRepost) {
-            [KyoTokGlassPanel showToast:KyoTokL(@"Автолайк и авторепост выполнены", @"Auto-like & auto-repost done")];
-        } else if (didLike) {
-            [KyoTokGlassPanel showToast:KyoTokL(@"Автолайк поставлен", @"Auto-liked")];
-        } else if (didRepost) {
-            [KyoTokGlassPanel showToast:KyoTokL(@"Авторепост опубликован", @"Auto-repost published")];
-        }
+        KyoTokRunPublishedAwemeAttempt(aweme, itemID, 0, NO, NO);
     });
+}
+
+static void KyoTokRegisterOwnPostsManager(id dm) {
+    if (!dm) return;
+    if ([dm respondsToSelector:@selector(isCurrentUser)] && ![(AWEUserPostsDataManager *)dm isCurrentUser]) {
+        return;
+    }
+    KyoTokWeakAdd(KyoTokOwnPostsDataManagers(), dm);
+    KyoTokScheduleOwnVideosSweep();
 }
 
 %group OwnPostsHooks
@@ -2127,26 +2495,37 @@ static void KyoTokHandleOwnPublishedAweme(AWEAwemeModel *aweme, const char *sour
 
 - (void)setDataSource:(id)dataSource {
     %orig(dataSource);
-    if ([self respondsToSelector:@selector(isCurrentUser)] && [self isCurrentUser]) {
-        KyoTokWeakAdd(KyoTokOwnPostsDataManagers(), self);
-        KyoTokScheduleOwnVideosSweep();
-    }
+    KyoTokRegisterOwnPostsManager(self);
+}
+
+- (void)setNormalDataSource:(id)dataSource {
+    %orig(dataSource);
+    KyoTokRegisterOwnPostsManager(self);
 }
 
 - (void)dataSourceAddNewPosts:(id)posts {
     %orig(posts);
-    if ([self respondsToSelector:@selector(isCurrentUser)] && [self isCurrentUser]) {
-        KyoTokWeakAdd(KyoTokOwnPostsDataManagers(), self);
-        KyoTokScheduleOwnVideosSweep();
-    }
+    KyoTokRegisterOwnPostsManager(self);
 }
 
 - (void)addNewPosts:(id)posts toDataSource:(id)dataSource {
     %orig(posts, dataSource);
-    if ([self respondsToSelector:@selector(isCurrentUser)] && [self isCurrentUser]) {
-        KyoTokWeakAdd(KyoTokOwnPostsDataManagers(), self);
-        KyoTokScheduleOwnVideosSweep();
-    }
+    KyoTokRegisterOwnPostsManager(self);
+}
+
+- (void)p_postworkSortingWithRsp:(id)rsp {
+    %orig(rsp);
+    KyoTokRegisterOwnPostsManager(self);
+}
+
+- (void)p_loadCachedPostWorksIfNeed {
+    %orig;
+    KyoTokRegisterOwnPostsManager(self);
+}
+
+- (void)flowChunkRequestDidReceiveDictionary:(id)dict cost:(double)cost {
+    %orig(dict, cost);
+    KyoTokRegisterOwnPostsManager(self);
 }
 
 %end
@@ -2160,6 +2539,28 @@ static void KyoTokHandleOwnPublishedAweme(AWEAwemeModel *aweme, const char *sour
 - (void)publishSession:(id)session didFinishCreateAweme:(id)aweme {
     %orig(session, aweme);
     if (aweme) KyoTokHandleOwnPublishedAweme((AWEAwemeModel *)aweme, "TTKProfileHomeVC.didFinishCreateAweme");
+}
+
+- (void)didPostAweme:(id)notification {
+    %orig(notification);
+    @try {
+        id aweme = nil;
+        if ([notification isKindOfClass:[NSNotification class]]) {
+            NSDictionary *info = [(NSNotification *)notification userInfo];
+            for (id val in info.allValues) {
+                if ([val respondsToSelector:@selector(itemID)]) {
+                    aweme = val;
+                    break;
+                }
+            }
+            if (!aweme && [[(NSNotification *)notification object] respondsToSelector:@selector(itemID)]) {
+                aweme = [(NSNotification *)notification object];
+            }
+        } else if ([notification respondsToSelector:@selector(itemID)]) {
+            aweme = notification;
+        }
+        if (aweme) KyoTokHandleOwnPublishedAweme((AWEAwemeModel *)aweme, "TTKProfileHomeVC.didPostAweme");
+    } @catch (__unused NSException *ex) {}
 }
 
 %end
@@ -2212,7 +2613,8 @@ static void KyoTokHandleOwnPublishedAweme(AWEAwemeModel *aweme, const char *sour
 
 - (void)task:(id)task didEndWithResult:(NSInteger)result error:(NSError *)error {
     %orig(task, result, error);
-    if (error || !task) return;
+    // AWEPublishResultSuccess == 0 in TikTok 48.3.0.
+    if (result != 0 || error || !task) return;
     AWEAwemeModel *aweme = nil;
     @try {
         if ([task respondsToSelector:@selector(aweme)]) aweme = [(AWEPublishBaseTask *)task aweme];
@@ -2222,7 +2624,7 @@ static void KyoTokHandleOwnPublishedAweme(AWEAwemeModel *aweme, const char *sour
 
 - (void)task:(id)task didWholeEndWithResult:(NSInteger)result error:(NSError *)error {
     %orig(task, result, error);
-    if (error || !task) return;
+    if (result != 0 || error || !task) return;
     AWEAwemeModel *aweme = nil;
     @try {
         if ([task respondsToSelector:@selector(aweme)]) aweme = [(AWEPublishBaseTask *)task aweme];

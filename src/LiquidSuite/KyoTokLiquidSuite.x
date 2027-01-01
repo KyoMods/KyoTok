@@ -88,12 +88,18 @@
 %end
 
 static NSString *KyoTokCurrentUserUID(void) {
-    for (NSString *clsName in @[ @"AWEUserManager", @"AWELoginService" ]) {
+    for (NSString *clsName in @[ @"AWEUserService", @"AWEUserManager", @"AWELoginService" ]) {
         Class cls = objc_getClass(clsName.UTF8String);
         if (!cls) continue;
         id mgr = nil;
-        if ([cls respondsToSelector:@selector(sharedInstance)]) mgr = [cls sharedInstance];
-        else if ([cls respondsToSelector:@selector(sharedManager)]) mgr = [cls sharedManager];
+        SEL sharedSvcSel = NSSelectorFromString(@"sharedService");
+        if ([cls respondsToSelector:sharedSvcSel]) {
+            mgr = ((id (*)(id, SEL))[cls methodForSelector:sharedSvcSel])(cls, sharedSvcSel);
+        } else if ([cls respondsToSelector:@selector(sharedInstance)]) {
+            mgr = [cls sharedInstance];
+        } else if ([cls respondsToSelector:@selector(sharedManager)]) {
+            mgr = [cls sharedManager];
+        }
         if (!mgr) continue;
         id user = nil;
         if ([mgr respondsToSelector:@selector(currentLoginUser)]) user = [mgr currentLoginUser];
@@ -104,18 +110,41 @@ static NSString *KyoTokCurrentUserUID(void) {
     return nil;
 }
 
+static BOOL KyoTokIsOwnPublicAwemeFromCheckerModel(id model) {
+    id aweme = KyoTokSafeValue(model, @"awemeModel");
+    if (!aweme) return NO;
+    id status = KyoTokSafeValue(aweme, @"status");
+    if (status) {
+        if ([KyoTokSafeValue(status, @"deleted") boolValue] ||
+            [KyoTokSafeValue(status, @"isProhibited") boolValue] ||
+            [KyoTokSafeValue(status, @"isPrivate") boolValue] ||
+            [KyoTokSafeValue(status, @"isSelfSeeing") boolValue]) {
+            return NO;
+        }
+    }
+    id author = KyoTokSafeValue(aweme, @"author");
+    id authorUID = KyoTokSafeValue(author, @"userID") ?: KyoTokSafeValue(author, @"uid");
+    NSString *meUID = KyoTokCurrentUserUID();
+    return [authorUID isKindOfClass:[NSString class]] && meUID.length > 0 &&
+           [(NSString *)authorUID isEqualToString:meUID];
+}
+
 %group RepostOwnCheckHooks
 %hook TTKUpvoteConfigImpl
 - (BOOL)canCreateRepostWithAvailabilityCheckerModel:(id)model {
     BOOL origAllowed = %orig(model);
     if (origAllowed) return YES;
-    id aweme = KyoTokSafeValue(model, @"awemeModel");
-    id author = KyoTokSafeValue(aweme, @"author");
-    id authorUID = KyoTokSafeValue(author, @"userID") ?: KyoTokSafeValue(author, @"uid");
-    NSString *meUID = KyoTokCurrentUserUID();
-    if ([authorUID isKindOfClass:[NSString class]] && meUID.length &&
-        [(NSString *)authorUID isEqualToString:meUID]) {
+    if (KyoTokIsOwnPublicAwemeFromCheckerModel(model)) {
         return YES;
+    }
+    return origAllowed;
+}
+
+- (BOOL)availableToRepostWithCheckerModel:(id)model checkSelfPost:(BOOL)checkSelfPost {
+    BOOL origAllowed = %orig(model, checkSelfPost);
+    if (origAllowed) return YES;
+    if (checkSelfPost && KyoTokIsOwnPublicAwemeFromCheckerModel(model)) {
+        return %orig(model, NO);
     }
     return origAllowed;
 }

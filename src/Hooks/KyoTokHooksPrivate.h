@@ -21,6 +21,33 @@
 - (NSNumber *)shareCount;
 @end
 
+@interface AWEAwemeStatusModel : NSObject
+- (BOOL)deleted;
+- (BOOL)isProhibited;
+- (BOOL)isPrivate;
+- (BOOL)isSelfSeeing;
+- (BOOL)isNotPublic;
+@end
+
+@interface TTKUpvoteInfo : NSObject
+- (BOOL)userUpvoted;
+- (void)setUserUpvoted:(BOOL)upvoted;
+@end
+
+@interface AWEUserModel : NSObject
+- (NSString *)userID;
+- (NSString *)uid;
+- (NSString *)nickname;
+- (NSString *)uniqueID;
+- (NSString *)uniqueIDForShow;
+- (NSString *)shortID;
+@end
+
+@interface AWEUserService : NSObject
++ (instancetype)sharedService;
+- (AWEUserModel *)currentLoginUser;
+@end
+
 @interface AWEAwemeModel : NSObject
 - (BOOL)isAds;
 - (BOOL)isAdsOrPseudoAds;
@@ -37,6 +64,17 @@
 - (void)setUserDigged:(BOOL)digged;
 - (NSString *)itemID;
 - (NSString *)originItemId;
+- (AWEUserModel *)author;
+- (AWEAwemeStatusModel *)status;
+- (TTKUpvoteInfo *)upvoteInfo;
+- (BOOL)isDraft;
+- (BOOL)isStory;
+- (BOOL)isTikTokStory;
+- (BOOL)isStoryCard;
+- (BOOL)isStoryEntrance;
+- (BOOL)isStoryPublishing;
+- (BOOL)isStoryPublishFailed;
+- (BOOL)now_isPublishFailed;
 - (AWEAwemeStatisticsModel *)statistics;
 @end
 
@@ -652,13 +690,26 @@
 - (void)task:(id)task didWholeEndWithResult:(NSInteger)result error:(NSError *)error;
 @end
 
+@interface TTKUpvoteDataControllerPublishModel : NSObject
+- (id)upvote;
+- (void)setUpvote:(id)upvote;
+- (AWEAwemeModel *)awemeModel;
+- (void)setAwemeModel:(AWEAwemeModel *)aweme;
+- (BOOL)notShowToast;
+- (void)setNotShowToast:(BOOL)notShow;
+- (NSUInteger)upvoteType;
+- (void)setUpvoteType:(NSUInteger)type;
+- (void (^)(NSError *error))completion;
+- (void)setCompletion:(void (^)(NSError *error))completion;
+@end
+
 @interface TTKUpvoteDataController : NSObject
 + (instancetype)findCacheDataControllerWithAwemeId:(NSString *)awemeID;
 + (instancetype)dataControllerWithAwemeId:(NSString *)awemeID;
 - (BOOL)haveMyUpvote;
 - (BOOL)haveMyVideoRepost;
 - (id)createMyUpvote;
-- (void)publishUpvoteWithModel:(id)model;
+- (void)publishUpvoteWithModel:(TTKUpvoteDataControllerPublishModel *)model;
 @end
 
 @interface AWEUserPostsDataManager : NSObject
@@ -667,12 +718,17 @@
 - (NSArray *)normalDataSource;
 - (NSArray *)originDataSource;
 - (void)setDataSource:(id)dataSource;
+- (void)setNormalDataSource:(id)dataSource;
 - (void)dataSourceAddNewPosts:(id)posts;
 - (void)addNewPosts:(id)posts toDataSource:(id)dataSource;
+- (void)p_postworkSortingWithRsp:(id)rsp;
+- (void)p_loadCachedPostWorksIfNeed;
+- (void)flowChunkRequestDidReceiveDictionary:(id)dict cost:(double)cost;
 @end
 
 @interface TTKProfileHomeViewController : UIViewController
 - (void)publishSession:(id)session didFinishCreateAweme:(id)aweme;
+- (void)didPostAweme:(id)notification;
 @end
 
 @interface AWEAwemeManager : NSObject

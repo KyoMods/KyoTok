@@ -3,12 +3,6 @@
 
 #pragma mark - Private comment interfaces (TikTok 48.3.0)
 
-@interface AWEUserModel : NSObject
-- (NSString *)nickname;
-- (NSString *)uniqueIDForShow;
-- (NSString *)shortID;
-@end
-
 @interface KyoTokFullCommentModel : NSObject
 - (NSString *)commentID;
 - (NSString *)content;
