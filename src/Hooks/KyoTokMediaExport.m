@@ -1,5 +1,6 @@
 #import "KyoTokMediaExport.h"
 #import "KyoTokHooksPrivate.h"
+#import "KyoTokUIPrivate.h"
 #import <AVFoundation/AVFoundation.h>
 #import <ImageIO/ImageIO.h>
 #import <Photos/Photos.h>
@@ -13,7 +14,8 @@
 @property (nonatomic) NSInteger width;
 @property (nonatomic) NSInteger height;
 @property (nonatomic) NSInteger bitrate;
-@property (nonatomic, copy) NSString *gear;
+@property (nonatomic) long long byteCount;
+@property (nonatomic, copy) NSString *codec;
 @property (nonatomic, copy) NSString *fileID;
 @property (nonatomic, strong) NSMutableOrderedSet<NSURL *> *urls;
 @end
@@ -47,6 +49,8 @@ static void KyoTokAddVideoVariant(NSMutableArray<KyoTokVideoVariant *> *variants
         }
         if (!sameFile) continue;
         [existing.urls unionOrderedSet:candidate.urls];
+        if (!existing.codec) existing.codec = candidate.codec;
+        if (existing.byteCount <= 0) existing.byteCount = candidate.byteCount;
         return;
     }
     [variants addObject:candidate];
@@ -58,7 +62,17 @@ static KyoTokVideoVariant *KyoTokMakeVariant(AWEURLModel *url, NSInteger width, 
     KyoTokAppendURLs(variant.urls, url);
     variant.width = width > 0 ? width : (NSInteger)[url imageWidth];
     variant.height = height > 0 ? height : (NSInteger)[url imageHeight];
+    variant.byteCount = [url remoteFileSize];
     return variant;
+}
+
+static NSString *KyoTokVideoCodec(NSString *codec) {
+    if (![codec isKindOfClass:NSString.class]) return nil;
+    NSString *name = [[codec lowercaseString] stringByReplacingOccurrencesOfString:@"." withString:@""];
+    if ([name hasPrefix:@"h264"] || [name hasPrefix:@"avc"] || [name isEqualToString:@"264"]) return @"H.264";
+    if ([name hasPrefix:@"h265"] || [name hasPrefix:@"hev"] || [name hasPrefix:@"hvc"] || [name isEqualToString:@"265"]) return @"HEVC";
+    if ([name hasPrefix:@"av1"] || [name hasPrefix:@"av01"]) return @"AV1";
+    return nil;
 }
 
 static NSArray<KyoTokVideoVariant *> *KyoTokVideoVariants(AWEVideoModel *video) {
@@ -72,7 +86,8 @@ static NSArray<KyoTokVideoVariant *> *KyoTokVideoVariants(AWEVideoModel *video) 
             if (![model isKindOfClass:objc_getClass("AWEVideoBSModel")]) continue;
             KyoTokVideoVariant *variant = KyoTokMakeVariant([model playAddr], [model width], [model height]);
             variant.bitrate = [model bitrate];
-            variant.gear = [model gearName];
+            variant.codec = KyoTokVideoCodec([model codec]);
+            if ([model fileSize] > 0) variant.byteCount = [model fileSize];
             variant.fileID = [model fileID];
             KyoTokAddVideoVariant(variants, variant);
         }
@@ -81,35 +96,57 @@ static NSArray<KyoTokVideoVariant *> *KyoTokVideoVariants(AWEVideoModel *video) 
     NSInteger width = [video width].integerValue;
     NSInteger height = [video height].integerValue;
     // The download URL can be a different encode. Keep its CDN fallbacks together.
-    KyoTokVideoVariant *download = KyoTokMakeVariant([video downloadNoWatermarkURL], width, height);
-    KyoTokAppendURLs(download.urls, [video h264DownloadURL]);
-    KyoTokAppendURLs(download.urls, [video downloadURL]);
-    download.gear = KyoTokTr(@"Версия для скачивания");
+    KyoTokVideoVariant *download = KyoTokMakeVariant([video downloadNoWatermarkURL], 0, 0);
     KyoTokAddVideoVariant(variants, download);
+    KyoTokAddVideoVariant(variants, KyoTokMakeVariant([video downloadURL], 0, 0));
 
-    KyoTokVideoVariant *original = KyoTokMakeVariant([video h264URL], width, height);
-    KyoTokAppendURLs(original.urls, [video playURL]);
-    KyoTokAddVideoVariant(variants, original);
+    KyoTokVideoVariant *h264 = KyoTokMakeVariant([video h264DownloadURL], 0, 0);
+    h264.codec = @"H.264";
+    KyoTokAddVideoVariant(variants, h264);
+    h264 = KyoTokMakeVariant([video h264URL], width, height);
+    h264.codec = @"H.264";
+    KyoTokAddVideoVariant(variants, h264);
+    KyoTokAddVideoVariant(variants, KyoTokMakeVariant([video playURL], width, height));
     [variants sortUsingComparator:^NSComparisonResult(KyoTokVideoVariant *a, KyoTokVideoVariant *b) {
         NSInteger sizeA = MIN(a.width, a.height);
         NSInteger sizeB = MIN(b.width, b.height);
         if (sizeA != sizeB) return sizeA > sizeB ? NSOrderedAscending : NSOrderedDescending;
         if (a.bitrate != b.bitrate) return a.bitrate > b.bitrate ? NSOrderedAscending : NSOrderedDescending;
-        return [(a.gear ?: @"") localizedStandardCompare:(b.gear ?: @"")];
+        return NSOrderedSame;
     }];
     return variants;
 }
 
 static NSString *KyoTokVideoVariantTitle(KyoTokVideoVariant *variant) {
-    NSMutableArray *parts = [NSMutableArray array];
+    NSInteger resolution = MIN(variant.width, variant.height);
+    if (resolution == 2160) return @"2160p 4K";
+    if (resolution == 1080) return @"1080p Full HD";
+    if (resolution == 720) return @"720p HD";
+    if (resolution > 0) return [NSString stringWithFormat:@"%ldp", (long)resolution];
+    return KyoTokTr(@"Исходное качество");
+}
+
+static NSString *KyoTokVideoVariantSubtitle(KyoTokVideoVariant *variant) {
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
     if (variant.width > 0 && variant.height > 0) {
-        [parts addObject:[NSString stringWithFormat:@"%ld × %ld", (long)variant.width, (long)variant.height]];
+        [parts addObject:[NSString stringWithFormat:@"%ld×%ld", (long)variant.width, (long)variant.height]];
     }
-    if (variant.bitrate > 0) {
+    if (variant.codec.length) [parts addObject:variant.codec];
+    if (variant.byteCount > 0) {
+        double size = (double)variant.byteCount / 1000000.0;
+        NSNumberFormatter *formatter = [NSNumberFormatter new];
+        formatter.locale = [NSLocale localeWithLocaleIdentifier:[KyoTokSettings languageCode]];
+        formatter.numberStyle = NSNumberFormatterDecimalStyle;
+        formatter.maximumFractionDigits = 1;
+        if (size >= 0.1) {
+            [parts addObject:[NSString stringWithFormat:KyoTokL(@"%@ МБ", @"%@ MB"), [formatter stringFromNumber:@(size)]]];
+        } else {
+            [parts addObject:[NSString stringWithFormat:KyoTokL(@"%@ КБ", @"%@ KB"), [formatter stringFromNumber:@(size * 1000.0)]]];
+        }
+    } else if (variant.bitrate >= 1000) {
         [parts addObject:[NSString stringWithFormat:KyoTokTr(@"%ld кбит/с"), (long)(variant.bitrate / 1000)]];
     }
-    if (variant.gear.length) [parts addObject:variant.gear];
-    return parts.count ? [parts componentsJoinedByString:@" · "] : KyoTokTr(@"Исходное качество");
+    return [parts componentsJoinedByString:@" · "];
 }
 
 static NSArray<NSArray<NSURL *> *> *KyoTokCarouselPhotos(AWEAwemeModel *aweme) {
@@ -176,10 +213,11 @@ static void KyoTokFinishMediaExport(NSArray<NSURL *> *files, NSURL *directory, P
         }
         UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:files applicationActivities:nil];
         KyoTokAnchorPopover(sheet.popoverPresentationController, presenter, nil);
-        sheet.completionWithItemsHandler = ^(__unused UIActivityType activity, __unused BOOL completed,
+        sheet.completionWithItemsHandler = ^(__unused UIActivityType activity, BOOL completed,
                                              __unused NSArray *items, NSError *error) {
             KyoTokRemoveMediaFiles(directory);
             if (error) [KyoTokGlassPanel showToast:KyoTokTr(@"Не удалось экспортировать файл")];
+            else if (completed) [KyoTokGlassPanel showToast:KyoTokTr(@"Файл экспортирован")];
         };
         [presenter presentViewController:sheet animated:YES completion:nil];
     });
@@ -220,7 +258,7 @@ static void KyoTokDownloadMedia(NSArray<NSURL *> *urls, NSUInteger index, KyoTok
 }
 
 static void KyoTokDownloadTrack(NSArray<NSURL *> *urls, NSURL *directory, AVMediaType type,
-                                BOOL videoContainer, KyoTokMediaFileCompletion completion) {
+                                BOOL videoContainer, BOOL requireMP3, KyoTokMediaFileCompletion completion) {
     if (!directory) {
         completion(nil);
         return;
@@ -233,7 +271,12 @@ static void KyoTokDownloadTrack(NSArray<NSURL *> *urls, NSURL *directory, AVMedi
             return;
         }
         BOOL mp3 = !videoContainer && ([mime isEqualToString:@"audio/mpeg"] || [pathExtension isEqualToString:@"mp3"]);
-        NSString *name = videoContainer ? @"KyoTok Video.mp4" : (mp3 ? @"KyoTok Audio.mp3" : @"KyoTok Input.m4a");
+        NSString *name = videoContainer ? KyoTokL(@"KyoTok Видео.mp4", @"KyoTok Video.mp4")
+            : (mp3 ? KyoTokL(@"KyoTok Звук.mp3", @"KyoTok Audio.mp3") : @"input.m4a");
+        if (requireMP3 && !mp3) {
+            finish(nil);
+            return;
+        }
         NSURL *input = [directory URLByAppendingPathComponent:name];
         if (![NSFileManager.defaultManager moveItemAtURL:location toURL:input error:NULL]) {
             finish(nil);
@@ -245,8 +288,17 @@ static void KyoTokDownloadTrack(NSArray<NSURL *> *urls, NSURL *directory, AVMedi
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
             BOOL protectedContent = asset.hasProtectedContent;
+            BOOL verifiedMP3 = !requireMP3;
+            if (requireMP3 && tracks.count == 1) {
+                for (id description in tracks.firstObject.formatDescriptions) {
+                    if (CMFormatDescriptionGetMediaSubType((__bridge CMFormatDescriptionRef)description) == kAudioFormatMPEGLayer3) {
+                        verifiedMP3 = YES;
+                        break;
+                    }
+                }
+            }
 #pragma clang diagnostic pop
-            if (error || !tracks.count || protectedContent) {
+            if (error || !tracks.count || protectedContent || !verifiedMP3) {
                 [NSFileManager.defaultManager removeItemAtURL:input error:NULL];
                 finish(nil);
                 return;
@@ -263,7 +315,7 @@ static void KyoTokExportM4A(NSURL *input, NSURL *directory, KyoTokMediaFileCompl
         completion(nil);
         return;
     }
-    NSURL *output = [directory URLByAppendingPathComponent:@"KyoTok Audio.m4a"];
+    NSURL *output = [directory URLByAppendingPathComponent:KyoTokL(@"KyoTok Звук.m4a", @"KyoTok Audio.m4a")];
     exporter.outputURL = output;
     exporter.outputFileType = AVFileTypeAppleM4A;
     [exporter exportAsynchronouslyWithCompletionHandler:^{
@@ -289,22 +341,25 @@ static BOOL KyoTokCanExportPostAudio(AWEAwemeModel *aweme) {
     return YES;
 }
 
-static void KyoTokSaveAudio(NSArray<NSURL *> *audio, NSArray<NSURL *> *video) {
+static void KyoTokSaveAudio(NSArray<NSURL *> *audio, NSArray<NSURL *> *video, BOOL mp3) {
     [KyoTokGlassPanel showToast:KyoTokTr(@"Подготовка звука…")];
     NSURL *directory = KyoTokMakeMediaDirectory();
     KyoTokMediaFileCompletion finish = ^(NSURL *file) {
         KyoTokFinishMediaExport(file ? @[ file ] : @[], directory, 0);
     };
+    if (mp3) {
+        KyoTokDownloadTrack(audio, directory, AVMediaTypeAudio, NO, YES, finish);
+        return;
+    }
     void (^fallback)(void) = ^{
         // Fetch a regular downloadable video and read its unprotected audio track.
-        KyoTokDownloadTrack(video, directory, AVMediaTypeAudio, YES, ^(NSURL *input) {
+        KyoTokDownloadTrack(video, directory, AVMediaTypeAudio, YES, NO, ^(NSURL *input) {
             if (input) KyoTokExportM4A(input, directory, finish);
             else finish(nil);
         });
     };
-    KyoTokDownloadTrack(audio, directory, AVMediaTypeAudio, NO, ^(NSURL *file) {
+    KyoTokDownloadTrack(audio, directory, AVMediaTypeAudio, NO, NO, ^(NSURL *file) {
         if (!file) fallback();
-        else if ([file.pathExtension isEqualToString:@"mp3"]) finish(file);
         else KyoTokExportM4A(file, directory, ^(NSURL *output) {
             if (output) finish(output);
             else {
@@ -331,7 +386,7 @@ static void KyoTokDownloadPhoto(NSArray<NSURL *> *urls, NSUInteger slide, NSURL 
         if (extension.length) {
             BOOL convert = toPhotos && ![type conformsToType:UTTypeJPEG] && ![type conformsToType:UTTypePNG] &&
                 ![type conformsToType:UTTypeHEIC] && ![type conformsToType:UTTypeGIF];
-            NSString *name = [NSString stringWithFormat:@"KyoTok Photo %lu", (unsigned long)(slide + 1)];
+            NSString *name = [NSString stringWithFormat:KyoTokL(@"KyoTok Фото %lu", @"KyoTok Photo %lu"), (unsigned long)(slide + 1)];
             NSURL *file = [directory URLByAppendingPathComponent:[name stringByAppendingPathExtension:convert ? @"png" : extension]];
             if (convert) {
                 CGImageDestinationRef writer = CGImageDestinationCreateWithURL((__bridge CFURLRef)file,
@@ -369,36 +424,95 @@ static void KyoTokDownloadPhotoSelection(NSArray<NSArray<NSURL *> *> *groups, NS
     });
 }
 
-static UIAlertController *KyoTokDownloadSheet(NSString *title) {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:KyoTokTr(title)
-        message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    [sheet addAction:[UIAlertAction actionWithTitle:KyoTokTr(@"Отмена") style:UIAlertActionStyleCancel handler:nil]];
-    return sheet;
+@interface KyoTokDownloadSheet : KyoTokModalPicker
+@property (nonatomic, copy) NSString *heading;
+@property (nonatomic, strong) NSMutableArray<KyoTokNavRow *> *rows;
+- (void)addAction:(NSString *)title subtitle:(NSString *)subtitle symbol:(NSString *)symbol action:(dispatch_block_t)action;
+- (void)presentInHost;
+@end
+
+@implementation KyoTokDownloadSheet
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.rows = [NSMutableArray array];
+        self.followsInterfaceStyle = YES;
+        self.accessibilityViewIsModal = YES;
+    }
+    return self;
 }
 
-static void KyoTokPresentDownloadSheet(UIAlertController *sheet) {
+- (void)addAction:(NSString *)title subtitle:(NSString *)subtitle symbol:(NSString *)symbol action:(dispatch_block_t)action {
+    KyoTokNavRow *row = [[KyoTokNavRow alloc] initWithSymbol:symbol title:title subtitle:subtitle
+        value:nil valueActive:NO trailingSymbol:@"chevron.right" showSeparator:YES];
+    row.followsInterfaceStyle = YES;
+    if (!subtitle.length) row.titleLabel.numberOfLines = 2;
+    __weak KyoTokDownloadSheet *weakSheet = self;
+    [row addAction:[UIAction actionWithHandler:^(__unused UIAction *item) {
+        [weakSheet dismissWithCompletion:action];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [self.rows addObject:row];
+}
+
+- (void)presentInHost {
     UIViewController *presenter = KyoTokTopHostViewController();
-    if (!presenter.viewIfLoaded.window || presenter.presentedViewController ||
-        [presenter isKindOfClass:UIAlertController.class]) {
+    UIView *host = presenter.viewIfLoaded;
+    if (!host.window || presenter.presentedViewController || [presenter isKindOfClass:UIAlertController.class]) {
         [KyoTokGlassPanel showToast:KyoTokTr(@"Не удалось открыть меню скачивания")];
         return;
     }
-    KyoTokAnchorPopover(sheet.popoverPresentationController, presenter, nil);
-    [presenter presentViewController:sheet animated:YES completion:nil];
+    for (UIView *child in host.subviews) {
+        if ([child isKindOfClass:KyoTokDownloadSheet.class]) return;
+    }
+
+    self.rows.lastObject.separatorView.hidden = YES;
+    UIScrollView *scroll = [UIScrollView new];
+    scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:self.rows];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll addSubview:stack];
+    UILayoutGuide *content = scroll.contentLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.topAnchor constraintEqualToAnchor:content.topAnchor],
+        [stack.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [stack.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [stack.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor],
+    ]];
+
+    CGFloat height = 0.0;
+    for (KyoTokNavRow *row in self.rows) {
+        CGFloat rowHeight = row.subtitleLabel ? 56.0 : 55.0;
+        [row.heightAnchor constraintEqualToConstant:rowHeight].active = YES;
+        height += rowHeight;
+    }
+    [self setupShellInView:host fromSource:nil title:self.heading trailingText:nil trailingOut:NULL
+                 footerBtn:KyoTokTr(@"Закрыть") footerTint:UIColor.labelColor
+                bodyHeight:MIN(height, 350.0) content:scroll];
+    [self presentAnimated];
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, self.rows.firstObject);
 }
 
-static void KyoTokAddDownloadAction(UIAlertController *sheet, NSString *title, dispatch_block_t action) {
-    __weak UIAlertController *weakSheet = sheet;
-    [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *item) {
-        KyoTokAfterModalDismisses(weakSheet, action);
-    }]];
+- (BOOL)accessibilityPerformEscape {
+    [self dismiss];
+    return YES;
+}
+
+@end
+
+static KyoTokDownloadSheet *KyoTokMakeDownloadSheet(NSString *heading) {
+    KyoTokDownloadSheet *sheet = [[KyoTokDownloadSheet alloc] initWithFrame:CGRectZero];
+    sheet.heading = KyoTokTr(heading);
+    return sheet;
 }
 
 static void KyoTokChooseDestination(void (^save)(BOOL toPhotos)) {
-    UIAlertController *sheet = KyoTokDownloadSheet(@"Куда сохранить?");
-    KyoTokAddDownloadAction(sheet, KyoTokTr(@"Сохранить в Фото"), ^{ save(YES); });
-    KyoTokAddDownloadAction(sheet, KyoTokTr(@"Поделиться или сохранить в Файлы"), ^{ save(NO); });
-    KyoTokPresentDownloadSheet(sheet);
+    KyoTokDownloadSheet *sheet = KyoTokMakeDownloadSheet(@"Куда сохранить?");
+    [sheet addAction:KyoTokTr(@"Сохранить в Фото") subtitle:nil symbol:@"photo.on.rectangle" action:^{ save(YES); }];
+    [sheet addAction:KyoTokTr(@"Поделиться или сохранить в Файлы") subtitle:nil symbol:@"square.and.arrow.up" action:^{ save(NO); }];
+    [sheet presentInHost];
 }
 
 static void KyoTokChoosePhotos(NSArray<NSArray<NSURL *> *> *groups, NSArray<NSNumber *> *slides) {
@@ -417,7 +531,7 @@ static void KyoTokChooseVideo(KyoTokVideoVariant *variant) {
     KyoTokChooseDestination(^(BOOL toPhotos) {
         NSURL *directory = KyoTokMakeMediaDirectory();
         [KyoTokGlassPanel showToast:KyoTokTr(@"Скачивание видео…")];
-        KyoTokDownloadTrack(variant.urls.array, directory, AVMediaTypeVideo, YES, ^(NSURL *file) {
+        KyoTokDownloadTrack(variant.urls.array, directory, AVMediaTypeVideo, YES, NO, ^(NSURL *file) {
             KyoTokFinishMediaExport(file ? @[ file ] : @[], directory, toPhotos ? PHAssetResourceTypeVideo : 0);
         });
     });
@@ -437,36 +551,55 @@ BOOL KyoTokInterceptDownloadShare(AWEDownloadShareChannel *channel, KyoTokDownlo
     BOOL carousel = groups.count > 0;
     if ((carousel && !slides.count) || (!carousel && !variants.count)) return NO;
 
-    UIAlertController *sheet = KyoTokDownloadSheet(@"Меню скачивания");
+    KyoTokDownloadSheet *sheet = KyoTokMakeDownloadSheet(carousel ? @"Скачать фото" : @"Скачать видео");
     if (carousel) {
         NSInteger current = [aweme photoAlbum] ? [[aweme photoAlbum] currentIndex] : (groups.count == 1 ? 0 : -1);
         if ([slides containsObject:@(current)]) {
-            KyoTokAddDownloadAction(sheet, KyoTokTr(@"Сохранить текущее фото"), ^{ KyoTokChoosePhotos(groups, @[ @(current) ]); });
+            [sheet addAction:KyoTokTr(@"Сохранить текущее фото") subtitle:nil symbol:@"photo" action:^{
+                KyoTokChoosePhotos(groups, @[ @(current) ]);
+            }];
         }
-        KyoTokAddDownloadAction(sheet, KyoTokTr(@"Выбрать фото"), ^{
-            UIAlertController *picker = KyoTokDownloadSheet(@"Выбрать фото");
+        [sheet addAction:KyoTokTr(@"Выбрать фото") subtitle:nil symbol:@"rectangle.on.rectangle" action:^{
+            KyoTokDownloadSheet *picker = KyoTokMakeDownloadSheet(@"Выбрать фото");
             for (NSNumber *slide in slides) {
                 NSString *label = [NSString stringWithFormat:KyoTokTr(@"Фото %lu"), slide.unsignedLongValue + 1];
-                KyoTokAddDownloadAction(picker, label, ^{ KyoTokChoosePhotos(groups, @[ slide ]); });
+                [picker addAction:label subtitle:nil symbol:@"photo" action:^{ KyoTokChoosePhotos(groups, @[ slide ]); }];
             }
-            KyoTokPresentDownloadSheet(picker);
-        });
+            [picker presentInHost];
+        }];
         if (slides.count == groups.count && slides.count > 1) {
-            KyoTokAddDownloadAction(sheet, KyoTokTr(@"Сохранить все фото"), ^{ KyoTokChoosePhotos(groups, slides); });
+            [sheet addAction:KyoTokTr(@"Сохранить все фото") subtitle:nil symbol:@"photo.stack" action:^{
+                KyoTokChoosePhotos(groups, slides);
+            }];
         }
     } else {
         for (KyoTokVideoVariant *variant in variants) {
-            KyoTokAddDownloadAction(sheet, KyoTokVideoVariantTitle(variant), ^{ KyoTokChooseVideo(variant); });
+            [sheet addAction:KyoTokVideoVariantTitle(variant) subtitle:KyoTokVideoVariantSubtitle(variant)
+                      symbol:@"film" action:^{ KyoTokChooseVideo(variant); }];
         }
     }
     if (KyoTokCanExportPostAudio(aweme)) {
-        NSMutableOrderedSet *audio = [NSMutableOrderedSet orderedSet];
+        NSMutableOrderedSet<NSURL *> *audio = [NSMutableOrderedSet orderedSet];
         KyoTokAppendURLs(audio, [[aweme music] playURL]);
         if (!audio.count) KyoTokAppendURLs(audio, [[aweme addedSoundMusicInfo] playURL]);
-        NSMutableOrderedSet *video = [NSMutableOrderedSet orderedSet];
-        for (KyoTokVideoVariant *variant in variants) [video unionOrderedSet:variant.urls];
+        NSMutableOrderedSet<NSURL *> *video = [NSMutableOrderedSet orderedSet];
+        if (!carousel) {
+            for (KyoTokVideoVariant *variant in variants.reverseObjectEnumerator) {
+                if (MIN(variant.width, variant.height) > 0) [video unionOrderedSet:variant.urls];
+            }
+            for (KyoTokVideoVariant *variant in variants) [video unionOrderedSet:variant.urls];
+        }
+        NSMutableArray<NSURL *> *mp3 = [NSMutableArray array];
+        for (NSURL *url in audio) {
+            if ([url.pathExtension.lowercaseString isEqualToString:@"mp3"]) [mp3 addObject:url];
+        }
+        if (mp3.count) {
+            [sheet addAction:KyoTokTr(@"Только звук (MP3)") subtitle:nil symbol:@"waveform"
+                       action:^{ KyoTokSaveAudio(mp3, nil, YES); }];
+        }
         if (audio.count || video.count) {
-            KyoTokAddDownloadAction(sheet, KyoTokTr(@"Скачать только звук"), ^{ KyoTokSaveAudio(audio.array, video.array); });
+            [sheet addAction:KyoTokTr(@"Только звук (M4A)") subtitle:nil symbol:@"waveform"
+                       action:^{ KyoTokSaveAudio(audio.array, video.array, NO); }];
         }
     }
 
@@ -477,17 +610,17 @@ BOOL KyoTokInterceptDownloadShare(AWEDownloadShareChannel *channel, KyoTokDownlo
     if (completion) completion(3, nil);
     dispatch_async(dispatch_get_main_queue(), ^{
         if (native.isBeingDismissed) {
-            KyoTokAfterModalDismisses(native, ^{ KyoTokPresentDownloadSheet(sheet); });
+            KyoTokAfterModalDismisses(native, ^{ [sheet presentInHost]; });
         } else if (sharePanel && native == KyoTokTopHostViewController()) {
             if ([native isKindOfClass:objc_getClass("TTKNShareBasePanelViewController")]) {
-                [(TTKNShareBasePanelViewController *)native dismissAnimated:YES completion:^{ KyoTokPresentDownloadSheet(sheet); }];
+                [(TTKNShareBasePanelViewController *)native dismissAnimated:YES completion:^{ [sheet presentInHost]; }];
             } else if (native.presentingViewController) {
-                [native dismissViewControllerAnimated:YES completion:^{ KyoTokPresentDownloadSheet(sheet); }];
+                [native dismissViewControllerAnimated:YES completion:^{ [sheet presentInHost]; }];
             } else {
-                KyoTokPresentDownloadSheet(sheet);
+                [sheet presentInHost];
             }
         } else {
-            KyoTokPresentDownloadSheet(sheet);
+            [sheet presentInHost];
         }
     });
     return YES;

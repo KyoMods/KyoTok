@@ -550,9 +550,21 @@ CGAffineTransform KyoTokAnchoredStartTransform(UIView *sourceView,
     return self;
 }
 
+- (void)setFollowsInterfaceStyle:(BOOL)followsInterfaceStyle {
+    _followsInterfaceStyle = followsInterfaceStyle;
+    if (!followsInterfaceStyle) return;
+    self.titleLabel.textColor = UIColor.labelColor;
+    self.subtitleLabel.textColor = UIColor.secondaryLabelColor;
+    self.valueLabel.textColor = UIColor.secondaryLabelColor;
+    self.iconView.tintColor = UIColor.secondaryLabelColor;
+    self.trailingIcon.tintColor = UIColor.tertiaryLabelColor;
+    self.separatorView.backgroundColor = UIColor.separatorColor;
+}
+
 - (void)setHighlighted:(BOOL)highlighted {
     [super setHighlighted:highlighted];
-    self.backgroundColor = highlighted ? KyoTokSurfacePressedFill() : [UIColor clearColor];
+    UIColor *pressed = self.followsInterfaceStyle ? UIColor.tertiarySystemFillColor : KyoTokSurfacePressedFill();
+    self.backgroundColor = highlighted ? pressed : UIColor.clearColor;
 }
 
 @end

@@ -128,31 +128,10 @@
 @interface KyoTokTopviewPlayerPreloadManager : NSObject
 @end
 
-@interface AWEAwemeResponseModel : NSObject
-- (id)awemeList;
-- (void)setAwemeList:(id)awemeList;
-- (id)awesomeSplashList;
-- (void)setAwesomeSplashList:(id)list;
-- (BOOL)hasAd;
-- (void)setHasAd:(BOOL)hasAd;
-- (BOOL)isAdReloadingEnabled;
-@end
-
-@interface AWEAwemePreloadFeedManager : NSObject
-- (id)feedList;
-- (void)setFeedList:(id)feedList;
-@end
-
 @interface AWEConcernCardModel : NSObject
 - (AWEAwemeModel *)aweme;
 - (double)adLearnMoreViewHeight;
 - (double)adLabelViewHeight;
-@end
-
-@interface AWESmartFeedResponseModel : NSObject
-- (id)cardList;
-- (void)setCardList:(id)cardList;
-- (id)mappedAwemeList;
 @end
 
 @interface AWESmartFeedDataController : NSObject
@@ -162,12 +141,6 @@
 
 @interface TTKFriendsFeedItemModel : NSObject
 - (AWEAwemeModel *)aweme;
-@end
-
-@interface TTKFriendsFeedResponseModel : NSObject
-- (id)items;
-- (void)setItems:(id)items;
-- (id)mappedAwemeList;
 @end
 
 @interface TTKFriendsFeedDataController : NSObject
@@ -198,7 +171,8 @@
 
 @interface AWEVideoBSModel : NSObject
 - (AWEURLModel *)playAddr;
-- (NSString *)gearName;
+- (NSString *)codec;
+- (long long)fileSize;
 - (NSString *)fileID;
 - (NSInteger)bitrate;
 - (NSInteger)width;
@@ -872,6 +846,7 @@
 @end
 
 @interface AWEURLModel : NSObject
+- (long long)remoteFileSize;
 - (double)imageWidth;
 - (double)imageHeight;
 - (NSArray<NSString *> *)originURLList;

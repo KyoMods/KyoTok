@@ -129,6 +129,7 @@ FOUNDATION_EXTERN CGAffineTransform KyoTokAnchoredStartTransform(UIView *sourceV
 @property (nonatomic, strong) UILabel *subtitleLabel;
 @property (nonatomic, strong) UILabel *valueLabel;
 @property (nonatomic, strong) UIImageView *trailingIcon;
+@property (nonatomic) BOOL followsInterfaceStyle;
 @property (nonatomic, strong) UIView *separatorView;
 - (instancetype)initWithSymbol:(NSString *)symbol
                          title:(NSString *)title
@@ -145,6 +146,7 @@ FOUNDATION_EXTERN CGAffineTransform KyoTokAnchoredStartTransform(UIView *sourceV
 @property (nonatomic, weak) UIView *sourceView;
 @property (nonatomic, strong) UIViewPropertyAnimator *activeAnimator;
 @property (nonatomic, assign) BOOL dismissing;
+@property (nonatomic) BOOL followsInterfaceStyle;
 - (UIView *)setupShellInView:(UIView *)host
                   fromSource:(UIView *)sourceView
                        title:(NSString *)title
@@ -156,6 +158,7 @@ FOUNDATION_EXTERN CGAffineTransform KyoTokAnchoredStartTransform(UIView *sourceV
                      content:(UIView *)bodyView;
 - (void)presentAnimated;
 - (void)dismiss;
+- (void)dismissWithCompletion:(dispatch_block_t)completion;
 @end
 
 @interface KyoTokQuickPicker : KyoTokModalPicker

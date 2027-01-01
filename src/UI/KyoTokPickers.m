@@ -26,23 +26,31 @@
     [self addSubview:dim];
 
     UIVisualEffect *effect = KyoTokFloatingGlassEffect(NO);
+    if (self.followsInterfaceStyle && [effect isKindOfClass:UIBlurEffect.class]) {
+        effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThickMaterial];
+    }
     UIView *card = nil;
     UIView *container = nil;
     if (effect) {
         UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:effect];
-        ev.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.26];
+        ev.backgroundColor = self.followsInterfaceStyle
+            ? [UIColor.systemBackgroundColor colorWithAlphaComponent:0.40]
+            : [UIColor colorWithWhite:0.05 alpha:0.26];
         card = ev;
         container = ev.contentView;
     } else {
         UIView *solid = [[UIView alloc] initWithFrame:CGRectZero];
-        solid.backgroundColor = [UIColor colorWithRed:0.11 green:0.115 blue:0.13 alpha:0.98];
+        solid.backgroundColor = self.followsInterfaceStyle
+            ? UIColor.secondarySystemBackgroundColor
+            : [UIColor colorWithRed:0.11 green:0.115 blue:0.13 alpha:0.98];
         card = solid;
         container = solid;
     }
     card.layer.cornerRadius = 22.0;
     card.layer.cornerCurve = kCACornerCurveContinuous;
     card.layer.borderWidth = 0.5;
-    card.layer.borderColor = KyoTokCardBorderColor().CGColor;
+    UIColor *border = self.followsInterfaceStyle ? UIColor.separatorColor : KyoTokCardBorderColor();
+    card.layer.borderColor = [border resolvedColorWithTraitCollection:host.traitCollection].CGColor;
     card.clipsToBounds = YES;
     card.translatesAutoresizingMaskIntoConstraints = NO;
     self.cardView = card;
@@ -51,20 +59,20 @@
     UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     titleLabel.text = title;
     titleLabel.font = KyoTokRoundedFont(16.0, UIFontWeightSemibold);
-    titleLabel.textColor = KyoTokTextPrimary();
+    titleLabel.textColor = self.followsInterfaceStyle ? UIColor.labelColor : KyoTokTextPrimary();
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [container addSubview:titleLabel];
 
     UILabel *metaLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     metaLabel.text = trailingText ?: @"";
     metaLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.0 weight:UIFontWeightMedium];
-    metaLabel.textColor = KyoTokTextMuted();
+    metaLabel.textColor = self.followsInterfaceStyle ? UIColor.secondaryLabelColor : KyoTokTextMuted();
     metaLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [container addSubview:metaLabel];
     if (trailingOut) *trailingOut = metaLabel;
 
     UIView *topDivider = [[UIView alloc] initWithFrame:CGRectZero];
-    topDivider.backgroundColor = KyoTokHairlineColor();
+    topDivider.backgroundColor = self.followsInterfaceStyle ? UIColor.separatorColor : KyoTokHairlineColor();
     topDivider.translatesAutoresizingMaskIntoConstraints = NO;
     [container addSubview:topDivider];
 
@@ -72,7 +80,7 @@
     [container addSubview:bodyView];
 
     UIView *botDivider = [[UIView alloc] initWithFrame:CGRectZero];
-    botDivider.backgroundColor = KyoTokHairlineColor();
+    botDivider.backgroundColor = topDivider.backgroundColor;
     botDivider.translatesAutoresizingMaskIntoConstraints = NO;
     [container addSubview:botDivider];
 
@@ -85,11 +93,21 @@
     [container addSubview:footerButton];
 
     CGFloat hairline = KyoTokHairline();
-    CGFloat cardWidth = MIN(host.bounds.size.width - 32.0, 340.0);
+    UILayoutGuide *safe = self.safeAreaLayoutGuide;
+    UILayoutGuide *position = self.followsInterfaceStyle ? safe : nil;
+    NSLayoutXAxisAnchor *centerX = position ? position.centerXAnchor : self.centerXAnchor;
+    NSLayoutYAxisAnchor *centerY = position ? position.centerYAnchor : self.centerYAnchor;
+    NSLayoutDimension *availableWidth = position ? position.widthAnchor : self.widthAnchor;
+    NSLayoutConstraint *width = [card.widthAnchor constraintEqualToConstant:340.0];
+    width.priority = UILayoutPriorityRequired - 1;
+    NSLayoutConstraint *bodySize = [bodyView.heightAnchor constraintEqualToConstant:bodyHeight];
+    if (self.followsInterfaceStyle) bodySize.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
-        [card.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-        [card.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-        [card.widthAnchor constraintEqualToConstant:cardWidth],
+        [card.centerXAnchor constraintEqualToAnchor:centerX],
+        [card.centerYAnchor constraintEqualToAnchor:centerY],
+        [card.widthAnchor constraintLessThanOrEqualToAnchor:availableWidth constant:-32.0],
+        width,
+        bodySize,
 
         [titleLabel.topAnchor constraintEqualToAnchor:container.topAnchor constant:14.0],
         [titleLabel.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:KyoTokSpaceLG],
@@ -105,7 +123,6 @@
         [bodyView.topAnchor constraintEqualToAnchor:topDivider.bottomAnchor],
         [bodyView.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
         [bodyView.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
-        [bodyView.heightAnchor constraintEqualToConstant:bodyHeight],
 
         [botDivider.topAnchor constraintEqualToAnchor:bodyView.bottomAnchor],
         [botDivider.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
@@ -119,6 +136,12 @@
         [footerButton.heightAnchor constraintEqualToConstant:48.0],
     ]];
 
+    if (self.followsInterfaceStyle) {
+        [NSLayoutConstraint activateConstraints:@[
+            [card.topAnchor constraintGreaterThanOrEqualToAnchor:safe.topAnchor constant:8.0],
+            [card.bottomAnchor constraintLessThanOrEqualToAnchor:safe.bottomAnchor constant:-8.0],
+        ]];
+    }
     [host addSubview:self];
     [self layoutIfNeeded];
     return container;
@@ -150,7 +173,18 @@
     [anim startAnimation];
 }
 
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if (self.followsInterfaceStyle) {
+        self.cardView.layer.borderColor = [UIColor.separatorColor resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+    }
+}
+
 - (void)dismiss {
+    [self dismissWithCompletion:nil];
+}
+
+- (void)dismissWithCompletion:(dispatch_block_t)completion {
     if (self.dismissing) return;
     self.dismissing = YES;
     if (self.activeAnimator) {
@@ -163,6 +197,7 @@
             self.cardView.alpha = 0.0;
         } completion:^(BOOL finished) {
             [self removeFromSuperview];
+            if (completion) completion();
         }];
         return;
     }
@@ -177,6 +212,7 @@
     }];
     [anim addCompletion:^(UIViewAnimatingPosition finalPosition) {
         [self removeFromSuperview];
+        if (completion) completion();
     }];
     self.activeAnimator = anim;
     [anim startAnimation];
