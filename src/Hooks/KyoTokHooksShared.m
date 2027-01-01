@@ -237,7 +237,7 @@ UIViewController *KyoTokTopHostViewController(void) {
 }
 
 AWENewFeedTableViewController *KyoTokCurrentFeedTableController(void) {
-    NSArray<AWENewFeedTableViewController *> *tables = [KyoTokActiveFeedTables() allObjects];
+    NSArray<AWENewFeedTableViewController *> *tables = KyoTokWeakAll(KyoTokActiveFeedTables());
     for (AWENewFeedTableViewController *vc in tables) {
         if (vc.isViewLoaded && vc.view.window != nil &&
             [vc respondsToSelector:@selector(isCurrentFeedVCEqualsSelf)] &&
@@ -317,18 +317,18 @@ BOOL KyoTokLooksLikeAbbreviatedCount(NSString *text) {
 
 void KyoTokApplyLiveVisualSettings(void) {
     BOOL cleanFeed = [KyoTokSettings boolForKey:@"clean_feed"];
-    for (AWEAwemeBaseViewController *vc in [KyoTokActiveFeedControllers() allObjects]) {
+    for (AWEAwemeBaseViewController *vc in KyoTokWeakAll(KyoTokActiveFeedControllers())) {
         if ([vc respondsToSelector:@selector(hideInteractionViews:)]) {
             [vc hideInteractionViews:cleanFeed];
         }
     }
 
     BOOL oledDim = [KyoTokSettings boolForKey:@"oled_dim"];
-    for (TTKTabBarController *tabVC in [KyoTokActiveTabBarControllers() allObjects]) {
+    for (TTKTabBarController *tabVC in KyoTokWeakAll(KyoTokActiveTabBarControllers())) {
         KyoTokApplyOLEDToTabBarController(tabVC, oledDim);
     }
     KyoTokSettingOLEDAlpha = YES;
-    for (TTKTabBar *tabBar in [KyoTokActiveTabBars() allObjects]) {
+    for (TTKTabBar *tabBar in KyoTokWeakAll(KyoTokActiveTabBars())) {
         if (tabBar.alpha > 0.05) {
             if (!oledDim || KyoTokHasDimmedAncestor(tabBar)) {
                 tabBar.alpha = 1.0;
@@ -338,13 +338,13 @@ void KyoTokApplyLiveVisualSettings(void) {
         }
     }
     KyoTokSettingOLEDAlpha = NO;
-    for (AWEFeedContainerViewController *container in [KyoTokActiveFeedContainers() allObjects]) {
+    for (AWEFeedContainerViewController *container in KyoTokWeakAll(KyoTokActiveFeedContainers())) {
         KyoTokApplyOLEDToContainer(container, oledDim);
     }
     KyoTokApplyOLEDToAllHUDElements(oledDim);
 
     BOOL roundedCovers = [KyoTokSettings boolForKey:@"rounded_covers"];
-    for (UICollectionViewCell *cell in [KyoTokActiveCoverCells() allObjects]) {
+    for (UICollectionViewCell *cell in KyoTokWeakAll(KyoTokActiveCoverCells())) {
         KyoTokApplyRoundedCoverToCell(cell, roundedCovers);
     }
 
@@ -352,14 +352,14 @@ void KyoTokApplyLiveVisualSettings(void) {
     KyoTokApplyLiveNickGradients();
     KyoTokApplyLiveVisualStreaks();
 
-    for (AWEIMUserMessageCellView *chatCell in [KyoTokActiveChatCells() allObjects]) {
+    for (AWEIMUserMessageCellView *chatCell in KyoTokWeakAll(KyoTokActiveChatCells())) {
         KyoTokUpdateChatTimestampForCell(chatCell);
     }
 }
 
 
 void KyoTokPerformFeedRefresh(BOOL fullNetworkRefresh, NSString *toastText) {
-    for (AWEHotListDataController *dc in [KyoTokActiveDataControllers() allObjects]) {
+    for (AWEHotListDataController *dc in KyoTokWeakAll(KyoTokActiveDataControllers())) {
         if ([dc respondsToSelector:@selector(dataSource)] && [dc respondsToSelector:@selector(setDataSource:)]) {
             id current = [dc dataSource];
             id filtered = KyoTokFilterFeedArray(current);

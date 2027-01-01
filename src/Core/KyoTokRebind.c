@@ -14,16 +14,24 @@
 #endif
 
 static int KyoTokRebindSection(KyoTokRebinding *rb, size_t count, const struct section_64 *sect, intptr_t slide,
-                               const struct nlist_64 *symtab, const char *strtab, const uint32_t *indirect) {
+                               const struct nlist_64 *symtab, uint32_t nsyms,
+                               const char *strtab, uint32_t strsize,
+                               const uint32_t *indirect, uint32_t nindirect) {
+    size_t n = sect->size / sizeof(void *);
+    if (n == 0 || sect->reserved1 >= nindirect) return 0;
+    size_t maxSlots = (size_t)(nindirect - sect->reserved1);
+    if (n > maxSlots) n = maxSlots;
     const uint32_t *indices = indirect + sect->reserved1;
     void **slots = (void **)((uintptr_t)slide + sect->addr);
-    size_t n = sect->size / sizeof(void *);
     int done = 0, madeWritable = 0;
     for (size_t i = 0; i < n; i++) {
         uint32_t symIndex = indices[i];
         if (symIndex == INDIRECT_SYMBOL_ABS || symIndex == INDIRECT_SYMBOL_LOCAL ||
             symIndex == (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS)) continue;
-        const char *name = strtab + symtab[symIndex].n_un.n_strx;
+        if (symIndex >= nsyms) continue;
+        uint32_t strx = symtab[symIndex].n_un.n_strx;
+        if (strx >= strsize) continue;
+        const char *name = strtab + strx;
         if (name[0] != '_') continue;
         for (size_t j = 0; j < count; j++) {
             if (strcmp(name + 1, rb[j].name) != 0) continue;
@@ -55,7 +63,7 @@ static int KyoTokRebindImage(KyoTokRebinding *rb, size_t count, const struct mac
         else if (lc->cmd == LC_SYMTAB) symtabCmd = (const struct symtab_command *)lc;
         else if (lc->cmd == LC_DYSYMTAB) dysymtabCmd = (const struct dysymtab_command *)lc;
     }
-    if (!linkedit || !symtabCmd || !dysymtabCmd || !dysymtabCmd->nindirectsyms) return 0;
+    if (!linkedit || !symtabCmd || !dysymtabCmd || !dysymtabCmd->nindirectsyms || !symtabCmd->nsyms || !symtabCmd->strsize) return 0;
 
     uintptr_t base = (uintptr_t)slide + linkedit->vmaddr - linkedit->fileoff;
     const struct nlist_64 *symtab = (const struct nlist_64 *)(base + symtabCmd->symoff);
@@ -73,7 +81,10 @@ static int KyoTokRebindImage(KyoTokRebinding *rb, size_t count, const struct mac
         for (uint32_t s = 0; s < seg->nsects; s++) {
             uint32_t type = sect[s].flags & SECTION_TYPE;
             if (type == S_LAZY_SYMBOL_POINTERS || type == S_NON_LAZY_SYMBOL_POINTERS)
-                done += KyoTokRebindSection(rb, count, &sect[s], slide, symtab, strtab, indirect);
+                done += KyoTokRebindSection(rb, count, &sect[s], slide,
+                                            symtab, symtabCmd->nsyms,
+                                            strtab, symtabCmd->strsize,
+                                            indirect, dysymtabCmd->nindirectsyms);
         }
     }
     return done;

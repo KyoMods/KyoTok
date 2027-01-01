@@ -448,49 +448,49 @@ void KyoTokRefreshActiveVideoButtons(void) {
 %hook AWEHotListDataController
 
 - (id)_refreshDataSourceWithArray:(id)array cleanRefresh:(BOOL)clean requestId:(id)reqId {
-    [KyoTokActiveDataControllers() addObject:self];
+    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
     return %orig(KyoTokFilterFeedArray(array), clean, reqId);
 }
 
 - (id)awe_refreshDataSourceWithArray:(id)array cleanRefresh:(BOOL)clean requestId:(id)reqId {
-    [KyoTokActiveDataControllers() addObject:self];
+    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
     return %orig(KyoTokFilterFeedArray(array), clean, reqId);
 }
 
 - (id)_loadmoreDataSourceWithArray:(id)array requestId:(id)reqId {
-    [KyoTokActiveDataControllers() addObject:self];
+    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
     return %orig(KyoTokFilterFeedArray(array), reqId);
 }
 
 - (id)onlyFilterDuplicatedDatasourceWithArray:(id)array requestId:(id)reqId {
-    [KyoTokActiveDataControllers() addObject:self];
+    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
     return KyoTokFilterFeedArray(%orig(KyoTokFilterFeedArray(array), reqId));
 }
 
 - (id)onlyFilterDuplicatedDatasourceWithArray:(id)array requestId:(id)reqId pullType:(NSInteger)pullType {
-    [KyoTokActiveDataControllers() addObject:self];
+    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
     return KyoTokFilterFeedArray(%orig(KyoTokFilterFeedArray(array), reqId, pullType));
 }
 
 - (id)filterDuplicatedDatasourceWithArray:(id)array requestId:(id)reqId didGetDuplicatedArray:(id)dupBlock {
-    [KyoTokActiveDataControllers() addObject:self];
+    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
     return KyoTokFilterFeedArray(%orig(KyoTokFilterFeedArray(array), reqId, dupBlock));
 }
 
 - (id)filterDuplicatedDatasourceWithArray:(id)array requestId:(id)reqId pullType:(NSInteger)pullType didGetDuplicatedArray:(id)dupBlock {
-    [KyoTokActiveDataControllers() addObject:self];
+    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
     return KyoTokFilterFeedArray(%orig(KyoTokFilterFeedArray(array), reqId, pullType, dupBlock));
 }
 
 - (id)transferAwemeListIfNeededWithArray:(id)array pullType:(NSInteger)pullType {
-    [KyoTokActiveDataControllers() addObject:self];
+    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
     id result = %orig(KyoTokFilterFeedArray(array), pullType);
     return KyoTokFilterFeedArray(result);
 }
 
 - (void)setDataSource:(id)dataSource {
     if (dataSource != nil) {
-        [KyoTokActiveDataControllers() addObject:self];
+        KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
     }
     %orig(KyoTokFilterFeedArray(dataSource));
 }

@@ -1,9 +1,9 @@
 %config(generator=internal);
 #import "KyoTokHooksPrivate.h"
 
-static BOOL KyoTokUpgradingCameraDevice = NO;
-static BOOL KyoTokInCameraPreset = NO;
-static BOOL KyoTokInHighFpsCall = NO;
+static __thread BOOL KyoTokUpgradingCameraDevice = NO;
+static __thread BOOL KyoTokInCameraPreset = NO;
+static __thread BOOL KyoTokInHighFpsCall = NO;
 
 static BOOL KyoTokIsStandardYUVSubType(FourCharCode subType) {
     return (subType == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ||

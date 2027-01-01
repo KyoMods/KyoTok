@@ -918,7 +918,10 @@ static NSUInteger KyoTokToastGeneration = 0;
         return;
     }
     UIViewController *presenter = self.window.rootViewController;
-    if (!presenter) return;
+    while (presenter.presentedViewController && !presenter.presentedViewController.isBeingDismissed) {
+        presenter = presenter.presentedViewController;
+    }
+    if (!presenter || [presenter isKindOfClass:[UIAlertController class]]) return;
     UIAlertController *alert =
         [UIAlertController alertControllerWithTitle:KyoTokL(@"Число дней на огоньках", @"Visual Streak Days")
                                             message:KyoTokL(@"Показывается только локально на твоём устройстве (1–99999).",

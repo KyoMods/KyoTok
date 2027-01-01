@@ -62,14 +62,18 @@ static OSStatus KyoKCAdd(CFDictionaryRef attrs, CFTypeRef *result) {
 }
 
 static OSStatus KyoKCUpdate(CFDictionaryRef query, CFDictionaryRef attrs) {
-    CFDictionaryRef pre = gStripAlways ? KyoKCStripGroup(query) : NULL;
-    OSStatus s = gUpdate(pre ? pre : query, attrs);
-    if (pre) CFRelease(pre);
-    if (!KyoKCGroupFail(s) || pre) return s;
+    CFDictionaryRef preQ = gStripAlways ? KyoKCStripGroup(query) : NULL;
+    CFDictionaryRef preA = gStripAlways ? KyoKCStripGroup(attrs) : NULL;
+    OSStatus s = gUpdate(preQ ? preQ : query, preA ? preA : attrs);
+    if (preQ) CFRelease(preQ);
+    if (preA) CFRelease(preA);
+    if (!KyoKCGroupFail(s) || gStripAlways) return s;
     CFDictionaryRef q = KyoKCStripGroup(query);
-    if (!q) return s;
-    OSStatus s2 = gUpdate(q, attrs);
-    CFRelease(q);
+    CFDictionaryRef a = KyoKCStripGroup(attrs);
+    if (!q && !a) return s;
+    OSStatus s2 = gUpdate(q ? q : query, a ? a : attrs);
+    if (q) CFRelease(q);
+    if (a) CFRelease(a);
     return s2 == errSecSuccess ? s2 : s;
 }
 

@@ -1624,11 +1624,18 @@ static void KyoTokStyleEnclosingDrawerCell(UIView *view) {
             posAnim.removedOnCompletion = NO;
             [closeWrap.layer addAnimation:posAnim forKey:@"KyoTokCloseWrapSlide"];
 
+            __weak UIView *weakView = view;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dur * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
                 [closeWrap removeFromSuperview];
-                objc_setAssociatedObject(view, KyoTokDrawerClosingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                objc_setAssociatedObject(view, KyoTokDrawerPendingRemoveKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                UIView *v = weakView;
+                if (!v) return;
+                BOOL pendingRemove = [objc_getAssociatedObject(v, KyoTokDrawerPendingRemoveKey) boolValue];
+                objc_setAssociatedObject(v, KyoTokDrawerClosingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                objc_setAssociatedObject(v, KyoTokDrawerPendingRemoveKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (pendingRemove && v.hidden) {
+                    [v removeFromSuperview];
+                }
             });
             return;
         }
