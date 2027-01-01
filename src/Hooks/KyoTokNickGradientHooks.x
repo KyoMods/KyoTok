@@ -2,13 +2,14 @@
 #import "KyoTokHooksPrivate.h"
 
 static const void *KyoTokNickOursFlagKey = &KyoTokNickOursFlagKey;
+static const void *KyoTokNickManagedLabelKey = &KyoTokNickManagedLabelKey;
 static const void *KyoTokNickOrigColorKey = &KyoTokNickOrigColorKey;
 static const void *KyoTokNickLastSigKey = &KyoTokNickLastSigKey;
 static const void *KyoTokNickLastUIDKey = &KyoTokNickLastUIDKey;
 static const void *KyoTokNickLastForceMineKey = &KyoTokNickLastForceMineKey;
 static const void *KyoTokProfileNickScanTimeKey = &KyoTokProfileNickScanTimeKey;
 
-static NSInteger KyoTokNickApplyDepth = 0;
+static __thread NSInteger KyoTokNickApplyDepth = 0;
 
 @interface KyoTokCommentUsernameView : UIView
 - (void)configureWithUsername:(id)name
@@ -17,6 +18,9 @@ static NSInteger KyoTokNickApplyDepth = 0;
     shouldAdaptForNowMemories:(BOOL)now
                     cellWidth:(double)width
                  isSubComment:(BOOL)sub;
+- (void)configureWithUsername:(id)name showVerifiedIcon:(BOOL)tick;
+- (void)refreshTokenDrivenAppearance;
+- (void)prepareForReuse;
 - (id)exposedUserNameLabel;
 @end
 
@@ -26,6 +30,62 @@ static NSInteger KyoTokNickApplyDepth = 0;
 
 @interface TTKProfileExternalInfoAccountNickNameComponent : NSObject
 - (BOOL)p_isFromHomePage;
+- (void)updateUI;
+- (void)p_applyNicknameDisplayText:(NSString *)text forceRelayout:(BOOL)force;
+- (void)p_applyOtherPageNicknameWithText:(NSString *)text font:(UIFont *)font twoLines:(BOOL)twoLines;
+@end
+
+@interface TTKProfileExternalInfoUserNameComponent : NSObject
+- (void)updateUI;
+- (void)p_applyUsernameTitle:(NSString *)title;
+- (id)userNameLabel;
+- (id)common;
+@end
+
+@interface TTKProfileNickNameComponent : NSObject
+- (void)updateUI;
+- (BOOL)p_isFromHomePage;
+@end
+
+@interface AWESwitchAccountNavigationBarTitleView : UIView
+- (void)setTitle:(NSString *)title;
+- (UILabel *)titleLabel;
+@end
+
+@interface AWESwitchAccountProfileInfoTitleView : AWESwitchAccountNavigationBarTitleView
+- (UILabel *)nicknameTitleLabel;
+- (void)p_applyTitleLabelStyle;
+- (void)applyNicknameLayoutWithText:(NSString *)text
+                               font:(UIFont *)font
+                           twoLines:(BOOL)twoLines
+                     availableWidth:(double)width;
+@end
+
+@interface AWEPlayInteractionAuthorElement : NSObject
+- (id)authorButton;
+- (id)viewModel;
+- (void)updateWithModel:(id)model;
+- (void)updateAuthorLabel;
+- (void)containerPrepareForReuse;
+@end
+
+@interface AWEIMMessageTitleView : UIView
+- (void)configWithViewModel:(id)viewModel;
+- (void)p_configTitleLabel;
+- (void)p_configSubtitleLabel;
+- (UILabel *)titleLabel;
+- (UILabel *)subtitleLabel;
+- (id)viewModel;
+@end
+
+@interface AWEIMInboxChatCollectionViewCell : UICollectionViewCell
+- (void)prepareForReuse;
+- (id)chat;
+@end
+
+@interface AWEIMChatListStateCellContentView : UIView
+- (void)configureWith:(id)model configuration:(id)config;
+- (void)inboxCellPrepareForReuse;
 @end
 
 @interface KyoTokNickNamedView : NSObject
@@ -113,21 +173,46 @@ static UIColor *KyoTokGradientPatternColor(KyoTokNickGradientOption *preset,
     return pattern;
 }
 
+static NSString *KyoTokStripInvisibleAndAttachments(NSString *raw) {
+    if (![raw isKindOfClass:[NSString class]] || !raw.length) return @"";
+    NSMutableString *clean = [raw mutableCopy];
+    // Strip NSTextAttachment replacement characters (\uFFFC) and invisible bidi/zero-width marks.
+    static NSCharacterSet *stripSet;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSMutableCharacterSet *set = [NSMutableCharacterSet characterSetWithCharactersInString:
+                                      @"\uFFFC\uFFFD\u200B\u200C\u200D\u200E\u200F\u2060\uFE0E\uFE0F\uFEFF"];
+        stripSet = [set copy];
+    });
+    NSRange r = [clean rangeOfCharacterFromSet:stripSet];
+    while (r.location != NSNotFound) {
+        [clean deleteCharactersInRange:r];
+        r = [clean rangeOfCharacterFromSet:stripSet];
+    }
+    return [clean stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
+
 static NSString *KyoTokLabelPlainText(UILabel *label) {
     if (!label) return nil;
-    NSString *text = label.text;
-    if (!text.length && label.attributedText.length) {
+    NSString *text = nil;
+    if (label.attributedText.length > 0) {
         text = label.attributedText.string;
     }
-    return [text isKindOfClass:[NSString class]] ? text : nil;
+    if (!text.length) {
+        text = label.text;
+    }
+    if (![text isKindOfClass:[NSString class]] || !text.length) return nil;
+    NSString *clean = KyoTokStripInvisibleAndAttachments(text);
+    return clean.length ? clean : nil;
 }
 
 static NSString *KyoTokNormalizeNickCompare(NSString *raw) {
-    if (![raw isKindOfClass:[NSString class]] || !raw.length) return @"";
-    NSMutableString *out = [NSMutableString stringWithCapacity:raw.length];
-    [raw enumerateSubstringsInRange:NSMakeRange(0, raw.length)
-                            options:NSStringEnumerationByComposedCharacterSequences
-                         usingBlock:^(NSString *ch, NSRange r, NSRange er, BOOL *stop) {
+    NSString *clean = KyoTokStripInvisibleAndAttachments(raw);
+    if (!clean.length) return @"";
+    NSMutableString *out = [NSMutableString stringWithCapacity:clean.length];
+    [clean enumerateSubstringsInRange:NSMakeRange(0, clean.length)
+                              options:NSStringEnumerationByComposedCharacterSequences
+                           usingBlock:^(NSString *ch, NSRange r, NSRange er, BOOL *stop) {
         if ([ch rangeOfCharacterFromSet:NSCharacterSet.alphanumericCharacterSet].location != NSNotFound ||
             [ch rangeOfCharacterFromSet:NSCharacterSet.symbolCharacterSet].location != NSNotFound ||
             [ch rangeOfCharacterFromSet:NSCharacterSet.punctuationCharacterSet].location != NSNotFound) {
@@ -163,9 +248,17 @@ static NSString *KyoTokSafeStringProp(id obj, NSString *selectorName) {
     return nil;
 }
 
+static NSString *KyoTokUIDFromModel(id model) {
+    if (!model) return nil;
+    NSString *uid = KyoTokSafeStringProp(model, @"userID");
+    if (!uid.length) uid = KyoTokSafeStringProp(model, @"uid");
+    if (!uid.length) uid = KyoTokSafeStringProp(model, @"secUid");
+    return uid.length ? uid : nil;
+}
+
 static BOOL KyoTokTextMatchesCandidate(NSString *labelText, NSString *candidate) {
     if (!labelText.length || !candidate.length) return NO;
-    NSString *normLabel = KyoTokNormalizeNickCompare([labelText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]);
+    NSString *normLabel = KyoTokNormalizeNickCompare(labelText);
     NSString *normCand = KyoTokNormalizeNickCompare(candidate);
     if (!normLabel.length || !normCand.length) return NO;
     if ([normLabel isEqualToString:normCand]) return YES;
@@ -180,10 +273,32 @@ static BOOL KyoTokTextMatchesCandidate(NSString *labelText, NSString *candidate)
     return NO;
 }
 
+static BOOL KyoTokTextMatchesHandle(NSString *labelText, NSString *uniqueID) {
+    if (!labelText.length || !uniqueID.length) return NO;
+    NSString *bare = [uniqueID hasPrefix:@"@"] ? [uniqueID substringFromIndex:1] : uniqueID;
+    if (!bare.length) return NO;
+    NSString *withAt = [@"@" stringByAppendingString:bare];
+    if (KyoTokTextMatchesCandidate(labelText, withAt) || KyoTokTextMatchesCandidate(labelText, bare)) {
+        return YES;
+    }
+    // Also match "tiktok.com/@handle" or trailing decorations like "@handle · ...".
+    NSString *clean = KyoTokStripInvisibleAndAttachments(labelText).lowercaseString;
+    NSString *lowAt = withAt.lowercaseString;
+    if ([clean hasPrefix:lowAt]) {
+        if (clean.length == lowAt.length) return YES;
+        unichar next = [clean characterAtIndex:lowAt.length];
+        if (![[NSCharacterSet alphanumericCharacterSet] characterIsMember:next] && next != '_' && next != '.') {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 static BOOL KyoTokMatchesCurrentUser(NSString *knownUID, NSString *labelText) {
     id me = KyoTokCurrentLoginUser();
     if (!me) return NO;
     NSString *myUID = KyoTokSafeStringProp(me, @"userID");
+    if (!myUID.length) myUID = KyoTokSafeStringProp(me, @"uid");
     if (knownUID.length > 0 && myUID.length > 0) {
         return [knownUID isEqualToString:myUID];
     }
@@ -191,12 +306,7 @@ static BOOL KyoTokMatchesCurrentUser(NSString *knownUID, NSString *labelText) {
     NSString *myNick = KyoTokSafeStringProp(me, @"nickname");
     if (KyoTokTextMatchesCandidate(labelText, myNick)) return YES;
     NSString *myHandle = KyoTokSafeStringProp(me, @"uniqueID");
-    if (myHandle.length > 0) {
-        NSString *withAt = [myHandle hasPrefix:@"@"] ? myHandle : [@"@" stringByAppendingString:myHandle];
-        if (KyoTokTextMatchesCandidate(labelText, withAt) || KyoTokTextMatchesCandidate(labelText, myHandle)) {
-            return YES;
-        }
-    }
+    if (KyoTokTextMatchesHandle(labelText, myHandle)) return YES;
     return NO;
 }
 
@@ -218,24 +328,82 @@ static BOOL KyoTokIsExcludedNickAncestor(UIView *view) {
     return NO;
 }
 
+static id KyoTokReadIvarObj(id obj, const char *ivarName) {
+    if (!obj || !ivarName) return nil;
+    Class cls = object_getClass(obj);
+    Ivar iv = NULL;
+    while (cls && !iv) {
+        iv = class_getInstanceVariable(cls, ivarName);
+        cls = class_getSuperclass(cls);
+    }
+    if (!iv) return nil;
+    const char *enc = ivar_getTypeEncoding(iv);
+    // Swift ObjC-bridged classes emit empty "" ivar type encodings.
+    if (enc && enc[0] != '@' && enc[0] != '\0') return nil;
+    return object_getIvar(obj, iv);
+}
+
+static UIColor *KyoTokFirstTextForegroundColor(NSAttributedString *attr) {
+    if (![attr isKindOfClass:[NSAttributedString class]] || attr.length == 0) return nil;
+    __block UIColor *found = nil;
+    [attr enumerateAttributesInRange:NSMakeRange(0, attr.length)
+                             options:0
+                          usingBlock:^(NSDictionary<NSAttributedStringKey, id> *attrs, NSRange range, BOOL *stop) {
+        if (attrs[NSAttachmentAttributeName]) return;
+        NSString *sub = [attr.string substringWithRange:range];
+        if (!KyoTokStripInvisibleAndAttachments(sub).length) return;
+        id fg = attrs[NSForegroundColorAttributeName];
+        if ([fg isKindOfClass:[UIColor class]]) {
+            found = (UIColor *)fg;
+        }
+        *stop = YES;
+    }];
+    return found;
+}
+
+static BOOL KyoTokAttributedTextHasColorOnAllTextRuns(NSAttributedString *attr, UIColor *color) {
+    if (![attr isKindOfClass:[NSAttributedString class]] || attr.length == 0 || !color) return NO;
+    __block BOOL sawText = NO;
+    __block BOOL allMatch = YES;
+    [attr enumerateAttributesInRange:NSMakeRange(0, attr.length)
+                             options:0
+                          usingBlock:^(NSDictionary<NSAttributedStringKey, id> *attrs, NSRange range, BOOL *stop) {
+        if (attrs[NSAttachmentAttributeName]) return;
+        NSString *sub = [attr.string substringWithRange:range];
+        if (!KyoTokStripInvisibleAndAttachments(sub).length) return;
+        sawText = YES;
+        id fg = attrs[NSForegroundColorAttributeName];
+        if (!fg || ![fg isEqual:color]) {
+            allMatch = NO;
+            *stop = YES;
+        }
+    }];
+    return sawText && allMatch;
+}
+
 static void KyoTokSetLabelForegroundColorPreservingFont(UILabel *label, UIColor *color) {
     if (!label || !color) return;
     KyoTokNickApplyDepth++;
     @try {
         NSAttributedString *attr = label.attributedText;
         if ([attr isKindOfClass:[NSAttributedString class]] && attr.length > 0) {
-            NSRange eff = NSMakeRange(0, 0);
-            id existing = [attr attribute:NSForegroundColorAttributeName
-                                  atIndex:0
-                    longestEffectiveRange:&eff
-                                  inRange:NSMakeRange(0, attr.length)];
-            if (existing && [existing isEqual:color] && eff.length == attr.length) {
-                return;
+            if (!KyoTokAttributedTextHasColorOnAllTextRuns(attr, color)) {
+                // Apply color only to non-attachment runs so verified badges, QR icons,
+                // edit icons, TUXLabel bold fonts, and color emoji stay intact.
+                NSMutableAttributedString *mut = [attr mutableCopy];
+                [attr enumerateAttribute:NSAttachmentAttributeName
+                                 inRange:NSMakeRange(0, attr.length)
+                                 options:0
+                              usingBlock:^(id attachment, NSRange range, BOOL *stop) {
+                    if (!attachment) {
+                        [mut addAttribute:NSForegroundColorAttributeName value:color range:range];
+                    }
+                }];
+                label.attributedText = mut;
             }
-            // Update only NSForegroundColorAttributeName so TUXLabel keeps its bold font and emoji stay colorful.
-            NSMutableAttributedString *mut = [attr mutableCopy];
-            [mut addAttribute:NSForegroundColorAttributeName value:color range:NSMakeRange(0, mut.length)];
-            label.attributedText = mut;
+            if (![label.textColor isEqual:color]) {
+                label.textColor = color;
+            }
         } else {
             if (![label.textColor isEqual:color]) {
                 label.textColor = color;
@@ -252,13 +420,8 @@ static void KyoTokRestoreNickLabelColor(UILabel *label) {
     UIColor *orig = objc_getAssociatedObject(label, KyoTokNickOrigColorKey);
     if (KyoTokIsOurNickColor(orig)) orig = nil;
     UIColor *cur = label.textColor;
-    BOOL attrHasOurs = NO;
-    NSAttributedString *attr = label.attributedText;
-    if ([attr isKindOfClass:[NSAttributedString class]] && attr.length > 0) {
-        id fg = [attr attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL];
-        if (KyoTokIsOurNickColor(fg)) attrHasOurs = YES;
-    }
-    if (KyoTokIsOurNickColor(cur) || attrHasOurs) {
+    UIColor *attrFg = KyoTokFirstTextForegroundColor(label.attributedText);
+    if (KyoTokIsOurNickColor(cur) || KyoTokIsOurNickColor(attrFg)) {
         UIColor *restore = orig ?: [UIColor labelColor];
         KyoTokSetLabelForegroundColorPreservingFont(label, restore);
     }
@@ -266,10 +429,17 @@ static void KyoTokRestoreNickLabelColor(UILabel *label) {
     objc_setAssociatedObject(label, KyoTokNickLastSigKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
 }
 
+static void KyoTokResetNickLabelForReuse(UILabel *label) {
+    if (![label isKindOfClass:[UILabel class]]) return;
+    objc_setAssociatedObject(label, KyoTokNickLastUIDKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    objc_setAssociatedObject(label, KyoTokNickLastForceMineKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(label, KyoTokNickLastSigKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    KyoTokRestoreNickLabelColor(label);
+}
+
 static void KyoTokMeasureNickSpan(UILabel *label, NSString *text, CGFloat *outStart, CGFloat *outWidth) {
     UIFont *font = label.font ?: [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
-    NSString *trimmed = [text stringByReplacingOccurrencesOfString:@"\uFFFC" withString:@""];
-    trimmed = [trimmed stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *trimmed = KyoTokStripInvisibleAndAttachments(text);
     CGFloat textW = 0.0;
     if (label.attributedText.length > 0) {
         CGSize fit = [label.attributedText boundingRectWithSize:CGSizeMake(MAX(CGRectGetWidth(label.bounds), 400.0), MAX(CGRectGetHeight(label.bounds), 120.0))
@@ -296,21 +466,35 @@ static void KyoTokMeasureNickSpan(UILabel *label, NSString *text, CGFloat *outSt
     if (outWidth) *outWidth = MAX(12.0, textW);
 }
 
-static void KyoTokPaintNickLabel(UILabel *label, NSString *knownUID, BOOL forceMine) {
+static void KyoTokBindAndPaintNickLabel(UILabel *label,
+                                        BOOL hasExplicitOwner,
+                                        NSString *knownUID,
+                                        BOOL forceMine) {
     if (KyoTokNickApplyDepth > 0) return;
     if (![label isKindOfClass:[UILabel class]]) return;
     if (KyoTokIsExcludedNickAncestor(label)) return;
 
+    objc_setAssociatedObject(label, KyoTokNickManagedLabelKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     KyoTokWeakAdd(KyoTokTrackedNickLabels(), label);
-    if (knownUID.length > 0) {
-        objc_setAssociatedObject(label, KyoTokNickLastUIDKey, knownUID, OBJC_ASSOCIATION_COPY_NONATOMIC);
+
+    if (hasExplicitOwner) {
+        objc_setAssociatedObject(label, KyoTokNickLastUIDKey,
+                                 knownUID.length ? knownUID : nil,
+                                 OBJC_ASSOCIATION_COPY_NONATOMIC);
+        objc_setAssociatedObject(label, KyoTokNickLastForceMineKey,
+                                 forceMine ? @YES : nil,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     } else {
-        knownUID = objc_getAssociatedObject(label, KyoTokNickLastUIDKey);
-    }
-    if (forceMine) {
-        objc_setAssociatedObject(label, KyoTokNickLastForceMineKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    } else {
-        forceMine = [objc_getAssociatedObject(label, KyoTokNickLastForceMineKey) boolValue];
+        if (knownUID.length > 0) {
+            objc_setAssociatedObject(label, KyoTokNickLastUIDKey, knownUID, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        } else {
+            knownUID = objc_getAssociatedObject(label, KyoTokNickLastUIDKey);
+        }
+        if (forceMine) {
+            objc_setAssociatedObject(label, KyoTokNickLastForceMineKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        } else {
+            forceMine = [objc_getAssociatedObject(label, KyoTokNickLastForceMineKey) boolValue];
+        }
     }
 
     if (![KyoTokSettings boolForKey:@"nick_gradient"]) {
@@ -336,25 +520,26 @@ static void KyoTokPaintNickLabel(UILabel *label, NSString *knownUID, BOOL forceM
                      preset.identifier, scope, spanBucket, offsetBucket, text];
 
     NSString *lastSig = objc_getAssociatedObject(label, KyoTokNickLastSigKey);
-    UIColor *currentColor = nil;
-    if (label.attributedText.length > 0) {
-        currentColor = [label.attributedText attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL];
-    } else {
-        currentColor = label.textColor;
-    }
+    UIColor *currentColor = (label.attributedText.length > 0)
+        ? KyoTokFirstTextForegroundColor(label.attributedText)
+        : label.textColor;
     if ([lastSig isEqualToString:sig] && KyoTokIsOurNickColor(currentColor)) {
         return;
     }
 
     if (!objc_getAssociatedObject(label, KyoTokNickOrigColorKey)) {
-        UIColor *cur = label.textColor;
-        if (!KyoTokIsOurNickColor(cur) && [cur isKindOfClass:[UIColor class]]) {
-            objc_setAssociatedObject(label, KyoTokNickOrigColorKey, cur, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        } else if (label.attributedText.length > 0) {
-            id fg = [label.attributedText attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL];
+        UIColor *orig = nil;
+        if (label.attributedText.length > 0) {
+            UIColor *fg = KyoTokFirstTextForegroundColor(label.attributedText);
             if ([fg isKindOfClass:[UIColor class]] && !KyoTokIsOurNickColor(fg)) {
-                objc_setAssociatedObject(label, KyoTokNickOrigColorKey, fg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                orig = fg;
             }
+        }
+        if (!orig && [label.textColor isKindOfClass:[UIColor class]] && !KyoTokIsOurNickColor(label.textColor)) {
+            orig = label.textColor;
+        }
+        if (orig) {
+            objc_setAssociatedObject(label, KyoTokNickOrigColorKey, orig, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
 
@@ -364,11 +549,8 @@ static void KyoTokPaintNickLabel(UILabel *label, NSString *knownUID, BOOL forceM
     objc_setAssociatedObject(label, KyoTokNickLastSigKey, sig, OBJC_ASSOCIATION_COPY_NONATOMIC);
 }
 
-static NSString *KyoTokUIDFromModel(id model) {
-    if (!model) return nil;
-    NSString *uid = KyoTokSafeStringProp(model, @"userID");
-    if (!uid.length) uid = KyoTokSafeStringProp(model, @"uid");
-    return uid.length ? uid : nil;
+static void KyoTokPaintNickLabel(UILabel *label, NSString *knownUID, BOOL forceMine) {
+    KyoTokBindAndPaintNickLabel(label, NO, knownUID, forceMine);
 }
 
 static UILabel *KyoTokInnerNameLabel(UIView *view) {
@@ -380,23 +562,54 @@ static UILabel *KyoTokInnerNameLabel(UIView *view) {
             if ([n isKindOfClass:[UILabel class]]) return (UILabel *)n;
         } @catch (__unused NSException *ex) {}
     }
+    id ivarLbl = KyoTokReadIvarObj(view, "_nameLabel") ?: KyoTokReadIvarObj(view, "nameLabel");
+    if ([ivarLbl isKindOfClass:[UILabel class]]) return (UILabel *)ivarLbl;
     return nil;
 }
 
-static id KyoTokReadIvarObj(id obj, const char *ivarName) {
-    if (!obj || !ivarName) return nil;
-    Ivar iv = class_getInstanceVariable(object_getClass(obj), ivarName);
-    if (!iv) return nil;
-    const char *enc = ivar_getTypeEncoding(iv);
-    if (!enc || enc[0] != '@') return nil;
-    return object_getIvar(obj, iv);
+static id KyoTokUserFromProfileCommon(id common) {
+    if (!common) return nil;
+    for (NSString *key in @[ @"user", @"userModel", @"currentUser" ]) {
+        SEL sel = NSSelectorFromString(key);
+        if ([common respondsToSelector:sel]) {
+            @try {
+                id u = [common valueForKey:key];
+                if (u) return u;
+            } @catch (__unused NSException *ex) {}
+        }
+    }
+    return nil;
+}
+
+static BOOL KyoTokIsProfileComponentFromHome(id component) {
+    if (!component) return NO;
+    SEL homeSel = NSSelectorFromString(@"p_isFromHomePage");
+    if ([component respondsToSelector:homeSel]) {
+        @try {
+            return ((BOOL (*)(id, SEL))[component methodForSelector:homeSel])(component, homeSel);
+        } @catch (__unused NSException *ex) {}
+    }
+    id common = nil;
+    if ([component respondsToSelector:@selector(common)]) {
+        @try { common = [component valueForKey:@"common"]; } @catch (__unused NSException *ex) {}
+    }
+    if (!common) common = KyoTokReadIvarObj(component, "_common");
+    for (NSString *flag in @[ @"isCurrentUser", @"isFromHomePage", @"fromHomePage" ]) {
+        SEL sel = NSSelectorFromString(flag);
+        if (common && [common respondsToSelector:sel]) {
+            @try {
+                if ([[common valueForKey:flag] boolValue]) return YES;
+            } @catch (__unused NSException *ex) {}
+        }
+    }
+    return NO;
 }
 
 static void KyoTokStyleProfileHeader(UIViewController *vc, BOOL isMine) {
     if (!vc || !vc.isViewLoaded || !vc.view.window) return;
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     NSNumber *last = objc_getAssociatedObject(vc, KyoTokProfileNickScanTimeKey);
-    if (last && (now - last.doubleValue) < 0.16) return;
+    if (last && (now - last.doubleValue) < 0.14) return;
     objc_setAssociatedObject(vc, KyoTokProfileNickScanTimeKey, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     id user = nil;
@@ -406,37 +619,68 @@ static void KyoTokStyleProfileHeader(UIViewController *vc, BOOL isMine) {
     if (!user && isMine) user = KyoTokCurrentLoginUser();
     NSString *uid = KyoTokUIDFromModel(user);
     NSString *nick = KyoTokSafeStringProp(user, @"nickname");
-    if (!nick.length) return;
+    NSString *uniqueID = KyoTokSafeStringProp(user, @"uniqueID");
+    if (!nick.length && !uniqueID.length) return;
 
-    CGFloat maxY = UIScreen.mainScreen.bounds.size.height * 0.55;
+    CGFloat maxY = UIScreen.mainScreen.bounds.size.height * 0.58;
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:vc.view];
     NSUInteger head = 0;
-    while (head < queue.count && head < 2200) {
+    while (head < queue.count && head < 2400) {
         UIView *v = queue[head++];
-        if (v.hidden || v.alpha < 0.01) continue;
+        if (v.hidden) continue;
+        if (![v isKindOfClass:[UILabel class]] && v.alpha < 0.01) continue;
         CGRect w = [v convertRect:v.bounds toView:nil];
         if (CGRectGetMinY(w) > maxY) continue;
         if ([v isKindOfClass:[UILabel class]]) {
-            NSString *t = KyoTokLabelPlainText((UILabel *)v);
-            if (KyoTokTextMatchesCandidate(t, nick)) {
-                KyoTokPaintNickLabel((UILabel *)v, uid, isMine);
+            UILabel *lbl = (UILabel *)v;
+            NSString *t = KyoTokLabelPlainText(lbl);
+            if (t.length > 0 &&
+                ((nick.length && KyoTokTextMatchesCandidate(t, nick)) ||
+                 (uniqueID.length && KyoTokTextMatchesHandle(t, uniqueID)))) {
+                KyoTokBindAndPaintNickLabel(lbl, YES, uid, isMine);
             }
         }
-        if (v.subviews.count > 0 && queue.count < 2200) {
+        if (v.subviews.count > 0 && queue.count < 2400) {
             [queue addObjectsFromArray:v.subviews];
         }
     }
 }
 
-static void KyoTokStyleInboxCellNameLabel(UIView *chatView) {
-    if (!chatView) return;
+static NSString *KyoTokPeerUIDFromChatModel(id chat) {
+    if (!chat) return nil;
+    for (NSString *key in @[ @"uid", @"peerUserID", @"peerUid", @"otherUserID", @"userID" ]) {
+        NSString *val = KyoTokSafeStringProp(chat, key);
+        if (val.length) return val;
+    }
+    for (NSString *userKey in @[ @"user", @"peerUser", @"otherUser", @"contactUser" ]) {
+        SEL sel = NSSelectorFromString(userKey);
+        if ([chat respondsToSelector:sel]) {
+            @try {
+                id u = [chat valueForKey:userKey];
+                NSString *uid = KyoTokUIDFromModel(u);
+                if (uid.length) return uid;
+            } @catch (__unused NSException *ex) {}
+        }
+    }
+    return nil;
+}
+
+static UILabel *KyoTokFindInboxCellNameLabel(UIView *rootView) {
+    if (!rootView) return nil;
+    Class chatListTitleCls = objc_getClass("_TtC17TikTokIMImplSwift17ChatListTitleView");
     UILabel *bestLabel = nil;
     CGFloat bestScore = 0.0;
-    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:chatView];
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:rootView];
     NSUInteger head = 0;
-    while (head < queue.count && head < 180) {
+    while (head < queue.count && head < 220) {
         UIView *v = queue[head++];
         if (v.hidden || v.alpha < 0.05) continue;
+        if (chatListTitleCls && [v isKindOfClass:chatListTitleCls]) {
+            id directLbl = KyoTokReadIvarObj(v, "nameLabel");
+            if ([directLbl isKindOfClass:[UILabel class]]) {
+                return (UILabel *)directLbl;
+            }
+        }
         NSString *cls = NSStringFromClass([v class]);
         if ([cls containsString:@"Streak"] || [cls containsString:@"Badge"] || [cls containsString:@"Unread"]) {
             continue;
@@ -445,9 +689,11 @@ static void KyoTokStyleInboxCellNameLabel(UIView *chatView) {
             UILabel *lbl = (UILabel *)v;
             NSString *t = KyoTokLabelPlainText(lbl);
             if (t.length == 0 || lbl.numberOfLines > 2) continue;
-            CGRect r = [lbl convertRect:lbl.bounds toView:chatView];
-            // Title sits in the upper half of the chat cell and uses the largest/semibold font.
-            if (CGRectGetMinY(r) > CGRectGetHeight(chatView.bounds) * 0.48) continue;
+            CGRect r = [lbl convertRect:lbl.bounds toView:rootView];
+            if (CGRectGetHeight(rootView.bounds) > 8.0 &&
+                CGRectGetMinY(r) > CGRectGetHeight(rootView.bounds) * 0.48) {
+                continue;
+            }
             CGFloat fontPt = lbl.font.pointSize;
             UIFontDescriptorSymbolicTraits traits = lbl.font.fontDescriptor.symbolicTraits;
             CGFloat weightBonus = (traits & UIFontDescriptorTraitBold) ? 3.5 : 0.0;
@@ -460,9 +706,130 @@ static void KyoTokStyleInboxCellNameLabel(UIView *chatView) {
             [queue addObjectsFromArray:v.subviews];
         }
     }
-    if (bestLabel) {
-        KyoTokPaintNickLabel(bestLabel, nil, NO);
-    }
+    return bestLabel;
+}
+
+static void KyoTokPaintProfileNickComponent(id comp) {
+    @try {
+        BOOL own = KyoTokIsProfileComponentFromHome(comp);
+        id common = nil;
+        SEL commonSel = NSSelectorFromString(@"p_getCommonModel");
+        if ([comp respondsToSelector:commonSel]) {
+            common = ((id (*)(id, SEL))[comp methodForSelector:commonSel])(comp, commonSel);
+        }
+        id user = KyoTokUserFromProfileCommon(common);
+        if (!user && own) user = KyoTokCurrentLoginUser();
+        NSString *uid = KyoTokUIDFromModel(user);
+        if (!own && uid.length > 0) {
+            NSString *myUID = KyoTokUIDFromModel(KyoTokCurrentLoginUser());
+            if (myUID.length > 0 && [uid isEqualToString:myUID]) own = YES;
+        }
+        UILabel *lbl = nil;
+        if (own) {
+            id switchVC = KyoTokReadIvarObj(comp, "_switchAccountViewController");
+            id titleView = (switchVC && [switchVC respondsToSelector:@selector(infoSwitchAccountTitleView)])
+                ? [switchVC valueForKey:@"infoSwitchAccountTitleView"] : nil;
+            lbl = (titleView && [titleView respondsToSelector:@selector(nicknameTitleLabel)])
+                ? [titleView valueForKey:@"nicknameTitleLabel"] : nil;
+            if (!lbl && [titleView respondsToSelector:@selector(titleLabel)]) {
+                lbl = [titleView valueForKey:@"titleLabel"];
+            }
+        } else {
+            lbl = KyoTokReadIvarObj(comp, "_otherPageNameLabel");
+        }
+        if ([lbl isKindOfClass:[UILabel class]]) {
+            KyoTokBindAndPaintNickLabel(lbl, YES, uid, own);
+        }
+    } @catch (__unused NSException *ex) {}
+}
+
+static void KyoTokPaintProfileUserNameComponent(id comp) {
+    @try {
+        BOOL own = KyoTokIsProfileComponentFromHome(comp);
+        id common = KyoTokReadIvarObj(comp, "_common");
+        if (!common && [comp respondsToSelector:@selector(common)]) {
+            common = [comp valueForKey:@"common"];
+        }
+        id user = KyoTokUserFromProfileCommon(common);
+        if (!user && own) user = KyoTokCurrentLoginUser();
+        NSString *uid = KyoTokUIDFromModel(user);
+        if (!own && uid.length > 0) {
+            NSString *myUID = KyoTokUIDFromModel(KyoTokCurrentLoginUser());
+            if (myUID.length > 0 && [uid isEqualToString:myUID]) own = YES;
+        }
+        UIView *userNameView = KyoTokReadIvarObj(comp, "_userNameLabel");
+        if (!userNameView && [comp respondsToSelector:@selector(userNameLabel)]) {
+            userNameView = [comp valueForKey:@"userNameLabel"];
+        }
+        UILabel *lbl = KyoTokInnerNameLabel(userNameView);
+        if (lbl) {
+            KyoTokBindAndPaintNickLabel(lbl, YES, uid, own);
+        }
+    } @catch (__unused NSException *ex) {}
+}
+
+static void KyoTokPaintMessageTitleView(AWEIMMessageTitleView *titleView) {
+    @try {
+        id vm = KyoTokReadIvarObj(titleView, "_viewModel");
+        if (!vm && [titleView respondsToSelector:@selector(viewModel)]) {
+            vm = [titleView viewModel];
+        }
+        id user = (vm && [vm respondsToSelector:@selector(avatarUser)]) ? [vm valueForKey:@"avatarUser"] : nil;
+        NSString *uid = KyoTokUIDFromModel(user);
+        NSString *handle = KyoTokSafeStringProp(user, @"uniqueID");
+
+        UILabel *lbl = KyoTokReadIvarObj(titleView, "_titleLabel");
+        if (!lbl && [titleView respondsToSelector:@selector(titleLabel)]) {
+            lbl = [titleView titleLabel];
+        }
+        if ([lbl isKindOfClass:[UILabel class]]) {
+            KyoTokBindAndPaintNickLabel(lbl, YES, uid, NO);
+        }
+
+        // Subtitle in DM header may show @username or activity status ("Active now").
+        // Only paint it when it is actually a @username handle.
+        UILabel *subLbl = KyoTokReadIvarObj(titleView, "_subtitleLabel");
+        if (!subLbl && [titleView respondsToSelector:@selector(subtitleLabel)]) {
+            subLbl = [titleView subtitleLabel];
+        }
+        if ([subLbl isKindOfClass:[UILabel class]]) {
+            NSString *subText = KyoTokLabelPlainText(subLbl);
+            BOOL isHandle = (subText.length > 1 && [subText hasPrefix:@"@"]) ||
+                            (handle.length > 0 && KyoTokTextMatchesHandle(subText, handle));
+            if (isHandle) {
+                KyoTokBindAndPaintNickLabel(subLbl, YES, uid, NO);
+            } else if (objc_getAssociatedObject(subLbl, KyoTokNickManagedLabelKey)) {
+                KyoTokResetNickLabelForReuse(subLbl);
+                objc_setAssociatedObject(subLbl, KyoTokNickManagedLabelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+    } @catch (__unused NSException *ex) {}
+}
+
+static void KyoTokPaintFeedAuthorElement(AWEPlayInteractionAuthorElement *elem) {
+    @try {
+        UIView *btn = KyoTokReadIvarObj(elem, "_authorButton");
+        if (!btn && [elem respondsToSelector:@selector(authorButton)]) {
+            btn = [elem authorButton];
+        }
+        UIView *authorLabelView = btn ? KyoTokReadIvarObj(btn, "_authorLabel") : nil;
+        UILabel *nameLbl = KyoTokInnerNameLabel(authorLabelView);
+        if (!nameLbl) return;
+
+        id vm = KyoTokReadIvarObj(elem, "_viewModel");
+        if (!vm && [elem respondsToSelector:@selector(viewModel)]) {
+            vm = [elem viewModel];
+        }
+        id aweme = (vm && [vm respondsToSelector:@selector(model)]) ? [vm valueForKey:@"model"] : nil;
+        id author = (aweme && [aweme respondsToSelector:@selector(author)]) ? [aweme valueForKey:@"author"] : nil;
+        NSString *uid = KyoTokUIDFromModel(author);
+        BOOL isMine = NO;
+        SEL curAuthorSel = NSSelectorFromString(@"currentUserIsAuthor");
+        if (vm && [vm respondsToSelector:curAuthorSel]) {
+            isMine = ((BOOL (*)(id, SEL))[vm methodForSelector:curAuthorSel])(vm, curAuthorSel);
+        }
+        KyoTokBindAndPaintNickLabel(nameLbl, YES, uid, isMine);
+    } @catch (__unused NSException *ex) {}
 }
 
 void KyoTokApplyLiveNickGradients(void) {
@@ -479,18 +846,97 @@ void KyoTokApplyLiveNickGradients(void) {
 
 %group NickGradientHooks
 
+%hook UILabel
+
+- (void)setText:(NSString *)text {
+    %orig(text);
+    if (KyoTokNickApplyDepth > 0) return;
+    if (!objc_getAssociatedObject(self, KyoTokNickManagedLabelKey)) return;
+    if ([KyoTokSettings boolForKey:@"nick_gradient"]) {
+        KyoTokPaintNickLabel((UILabel *)self, nil, NO);
+    }
+}
+
+- (void)setAttributedText:(NSAttributedString *)attributedText {
+    %orig(attributedText);
+    if (KyoTokNickApplyDepth > 0) return;
+    if (!objc_getAssociatedObject(self, KyoTokNickManagedLabelKey)) return;
+    if ([KyoTokSettings boolForKey:@"nick_gradient"]) {
+        KyoTokPaintNickLabel((UILabel *)self, nil, NO);
+    }
+}
+
+- (void)setTextColor:(UIColor *)textColor {
+    if (KyoTokNickApplyDepth > 0) {
+        %orig(textColor);
+        return;
+    }
+    if (!objc_getAssociatedObject(self, KyoTokNickManagedLabelKey)) {
+        %orig(textColor);
+        return;
+    }
+    if ([textColor isKindOfClass:[UIColor class]] && !KyoTokIsOurNickColor(textColor)) {
+        objc_setAssociatedObject(self, KyoTokNickOrigColorKey, textColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    %orig(textColor);
+    if ([KyoTokSettings boolForKey:@"nick_gradient"]) {
+        KyoTokPaintNickLabel((UILabel *)self, nil, NO);
+    }
+}
+
+%end
+
+%hook TUXLabel
+
+- (void)layoutSubviews {
+    %orig;
+    if (KyoTokNickApplyDepth > 0) return;
+    if (!objc_getAssociatedObject(self, KyoTokNickManagedLabelKey)) return;
+    if ([KyoTokSettings boolForKey:@"nick_gradient"] ||
+        objc_getAssociatedObject(self, KyoTokNickOrigColorKey)) {
+        KyoTokPaintNickLabel((UILabel *)self, nil, NO);
+    }
+}
+
+%end
+
 %hook AWEPlayInteractionAuthorUserNameButton
 
 - (void)layoutSubviews {
     %orig;
+    UIView *authorView = KyoTokReadIvarObj(self, "_authorLabel");
+    UILabel *nameLbl = KyoTokInnerNameLabel(authorView);
+    if (!nameLbl) return;
     if (![KyoTokSettings boolForKey:@"nick_gradient"] &&
-        !objc_getAssociatedObject(KyoTokInnerNameLabel(KyoTokReadIvarObj(self, "_authorLabel")), KyoTokNickOrigColorKey)) {
+        !objc_getAssociatedObject(nameLbl, KyoTokNickOrigColorKey)) {
         return;
     }
     @try {
-        UIView *authorView = KyoTokReadIvarObj(self, "_authorLabel");
+        KyoTokPaintNickLabel(nameLbl, nil, NO);
+    } @catch (__unused NSException *ex) {}
+}
+
+%end
+
+%hook AWEPlayInteractionAuthorElement
+
+- (void)updateWithModel:(id)model {
+    %orig(model);
+    KyoTokPaintFeedAuthorElement((AWEPlayInteractionAuthorElement *)self);
+}
+
+- (void)updateAuthorLabel {
+    %orig;
+    KyoTokPaintFeedAuthorElement((AWEPlayInteractionAuthorElement *)self);
+}
+
+- (void)containerPrepareForReuse {
+    %orig;
+    @try {
+        UIView *btn = KyoTokReadIvarObj(self, "_authorButton");
+        UIView *authorView = btn ? KyoTokReadIvarObj(btn, "_authorLabel") : nil;
         UILabel *nameLbl = KyoTokInnerNameLabel(authorView);
-        if (nameLbl) KyoTokPaintNickLabel(nameLbl, nil, NO);
+        if (nameLbl) KyoTokResetNickLabelForReuse(nameLbl);
     } @catch (__unused NSException *ex) {}
 }
 
@@ -509,6 +955,19 @@ void KyoTokApplyLiveNickGradients(void) {
     @try {
         KyoTokPaintNickLabel(nameLbl, nil, NO);
     } @catch (__unused NSException *ex) {}
+}
+
+- (void)setTextColor:(UIColor *)color {
+    %orig(color);
+    if (KyoTokNickApplyDepth > 0) return;
+    UILabel *nameLbl = KyoTokInnerNameLabel((UIView *)self);
+    if (!nameLbl) return;
+    if ([color isKindOfClass:[UIColor class]] && !KyoTokIsOurNickColor(color)) {
+        objc_setAssociatedObject(nameLbl, KyoTokNickOrigColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if ([KyoTokSettings boolForKey:@"nick_gradient"]) {
+        @try { KyoTokPaintNickLabel(nameLbl, nil, NO); } @catch (__unused NSException *ex) {}
+    }
 }
 
 %end
@@ -532,7 +991,57 @@ void KyoTokApplyLiveNickGradients(void) {
         UIView *exposed = [self respondsToSelector:@selector(exposedUserNameLabel)]
             ? [self valueForKey:@"exposedUserNameLabel"] : nil;
         UILabel *lbl = KyoTokInnerNameLabel(exposed);
-        if (lbl) KyoTokPaintNickLabel(lbl, uid, NO);
+        if (lbl) KyoTokBindAndPaintNickLabel(lbl, YES, uid, NO);
+
+        UIView *replyView = KyoTokReadIvarObj(self, "replyUserLabel");
+        UILabel *replyLbl = KyoTokInnerNameLabel(replyView);
+        if (replyLbl && !replyView.hidden) {
+            KyoTokBindAndPaintNickLabel(replyLbl, YES, nil, NO);
+        }
+    } @catch (__unused NSException *ex) {}
+}
+
+- (void)configureWithUsername:(id)name showVerifiedIcon:(BOOL)tick {
+    %orig(name, tick);
+    @try {
+        id comment = KyoTokReadIvarObj(self, "boundComment");
+        id author = (comment && [comment respondsToSelector:@selector(author)]) ? [comment valueForKey:@"author"] : nil;
+        UIView *exposed = [self respondsToSelector:@selector(exposedUserNameLabel)]
+            ? [self valueForKey:@"exposedUserNameLabel"] : nil;
+        UILabel *lbl = KyoTokInnerNameLabel(exposed);
+        if (lbl) KyoTokBindAndPaintNickLabel(lbl, YES, KyoTokUIDFromModel(author), NO);
+    } @catch (__unused NSException *ex) {}
+}
+
+- (void)refreshTokenDrivenAppearance {
+    %orig;
+    @try {
+        id comment = KyoTokReadIvarObj(self, "boundComment");
+        id author = (comment && [comment respondsToSelector:@selector(author)]) ? [comment valueForKey:@"author"] : nil;
+        UIView *exposed = [self respondsToSelector:@selector(exposedUserNameLabel)]
+            ? [self valueForKey:@"exposedUserNameLabel"] : nil;
+        UILabel *lbl = KyoTokInnerNameLabel(exposed);
+        if (lbl) KyoTokBindAndPaintNickLabel(lbl, YES, KyoTokUIDFromModel(author), NO);
+
+        UIView *replyView = KyoTokReadIvarObj(self, "replyUserLabel");
+        UILabel *replyLbl = KyoTokInnerNameLabel(replyView);
+        if (replyLbl && !replyView.hidden) {
+            KyoTokBindAndPaintNickLabel(replyLbl, YES, nil, NO);
+        }
+    } @catch (__unused NSException *ex) {}
+}
+
+- (void)prepareForReuse {
+    %orig;
+    @try {
+        UIView *exposed = [self respondsToSelector:@selector(exposedUserNameLabel)]
+            ? [self valueForKey:@"exposedUserNameLabel"] : nil;
+        UILabel *lbl = KyoTokInnerNameLabel(exposed);
+        if (lbl) KyoTokResetNickLabelForReuse(lbl);
+
+        UIView *replyView = KyoTokReadIvarObj(self, "replyUserLabel");
+        UILabel *replyLbl = KyoTokInnerNameLabel(replyView);
+        if (replyLbl) KyoTokResetNickLabelForReuse(replyLbl);
     } @catch (__unused NSException *ex) {}
 }
 
@@ -542,14 +1051,22 @@ void KyoTokApplyLiveNickGradients(void) {
         UIView *exposed = [self respondsToSelector:@selector(exposedUserNameLabel)]
             ? [self valueForKey:@"exposedUserNameLabel"] : nil;
         UILabel *lbl = KyoTokInnerNameLabel(exposed);
-        if (!lbl) return;
-        if (![KyoTokSettings boolForKey:@"nick_gradient"] &&
-            !objc_getAssociatedObject(lbl, KyoTokNickOrigColorKey)) {
-            return;
+        if (lbl) {
+            if ([KyoTokSettings boolForKey:@"nick_gradient"] ||
+                objc_getAssociatedObject(lbl, KyoTokNickOrigColorKey)) {
+                id comment = KyoTokReadIvarObj(self, "boundComment");
+                id author = (comment && [comment respondsToSelector:@selector(author)]) ? [comment valueForKey:@"author"] : nil;
+                KyoTokBindAndPaintNickLabel(lbl, YES, KyoTokUIDFromModel(author), NO);
+            }
         }
-        id comment = KyoTokReadIvarObj(self, "boundComment");
-        id author = (comment && [comment respondsToSelector:@selector(author)]) ? [comment valueForKey:@"author"] : nil;
-        KyoTokPaintNickLabel(lbl, KyoTokUIDFromModel(author), NO);
+        UIView *replyView = KyoTokReadIvarObj(self, "replyUserLabel");
+        UILabel *replyLbl = KyoTokInnerNameLabel(replyView);
+        if (replyLbl && !replyView.hidden) {
+            if ([KyoTokSettings boolForKey:@"nick_gradient"] ||
+                objc_getAssociatedObject(replyLbl, KyoTokNickOrigColorKey)) {
+                KyoTokBindAndPaintNickLabel(replyLbl, YES, nil, NO);
+            }
+        }
     } @catch (__unused NSException *ex) {}
 }
 
@@ -561,47 +1078,112 @@ void KyoTokApplyLiveNickGradients(void) {
 
 %hook AWEIMMessageTitleView
 
+- (void)configWithViewModel:(id)viewModel {
+    %orig(viewModel);
+    KyoTokPaintMessageTitleView((AWEIMMessageTitleView *)self);
+}
+
+- (void)p_configTitleLabel {
+    %orig;
+    KyoTokPaintMessageTitleView((AWEIMMessageTitleView *)self);
+}
+
+- (void)p_configSubtitleLabel {
+    %orig;
+    KyoTokPaintMessageTitleView((AWEIMMessageTitleView *)self);
+}
+
 - (void)layoutSubviews {
     %orig;
-    @try {
-        UILabel *lbl = KyoTokReadIvarObj(self, "_titleLabel");
-        if (!lbl) return;
-        if (![KyoTokSettings boolForKey:@"nick_gradient"] &&
-            !objc_getAssociatedObject(lbl, KyoTokNickOrigColorKey)) {
-            return;
-        }
-        id vm = KyoTokReadIvarObj(self, "_viewModel");
-        id user = (vm && [vm respondsToSelector:@selector(avatarUser)]) ? [vm valueForKey:@"avatarUser"] : nil;
-        KyoTokPaintNickLabel(lbl, KyoTokUIDFromModel(user), NO);
-    } @catch (__unused NSException *ex) {}
+    UILabel *lbl = KyoTokReadIvarObj(self, "_titleLabel");
+    if (![KyoTokSettings boolForKey:@"nick_gradient"] &&
+        (!lbl || !objc_getAssociatedObject(lbl, KyoTokNickOrigColorKey))) {
+        return;
+    }
+    KyoTokPaintMessageTitleView((AWEIMMessageTitleView *)self);
 }
 
 %end
 
 %hook TTKProfileExternalInfoAccountNickNameComponent
 
+- (void)updateUI {
+    %orig;
+    KyoTokPaintProfileNickComponent(self);
+}
+
 - (void)p_applyNicknameDisplayText:(NSString *)text forceRelayout:(BOOL)force {
     %orig(text, force);
-    @try {
-        BOOL own = NO;
-        SEL homeSel = NSSelectorFromString(@"p_isFromHomePage");
-        if ([self respondsToSelector:homeSel]) {
-            own = ((BOOL (*)(id, SEL))[self methodForSelector:homeSel])(self, homeSel);
+    KyoTokPaintProfileNickComponent(self);
+}
+
+- (void)p_applyOtherPageNicknameWithText:(NSString *)text font:(UIFont *)font twoLines:(BOOL)twoLines {
+    %orig(text, font, twoLines);
+    KyoTokPaintProfileNickComponent(self);
+}
+
+%end
+
+%hook TTKProfileExternalInfoUserNameComponent
+
+- (void)updateUI {
+    %orig;
+    KyoTokPaintProfileUserNameComponent(self);
+}
+
+- (void)p_applyUsernameTitle:(NSString *)title {
+    %orig(title);
+    KyoTokPaintProfileUserNameComponent(self);
+}
+
+%end
+
+%hook AWESwitchAccountProfileInfoTitleView
+
+- (void)setTitle:(NSString *)title {
+    %orig(title);
+    UILabel *lbl = [self respondsToSelector:@selector(nicknameTitleLabel)]
+        ? [self nicknameTitleLabel]
+        : ([self respondsToSelector:@selector(titleLabel)] ? [self titleLabel] : nil);
+    if ([lbl isKindOfClass:[UILabel class]]) {
+        KyoTokBindAndPaintNickLabel(lbl, YES, KyoTokUIDFromModel(KyoTokCurrentLoginUser()), YES);
+    }
+}
+
+- (void)p_applyTitleLabelStyle {
+    %orig;
+    UILabel *lbl = [self respondsToSelector:@selector(nicknameTitleLabel)]
+        ? [self nicknameTitleLabel]
+        : ([self respondsToSelector:@selector(titleLabel)] ? [self titleLabel] : nil);
+    if ([lbl isKindOfClass:[UILabel class]]) {
+        KyoTokBindAndPaintNickLabel(lbl, YES, KyoTokUIDFromModel(KyoTokCurrentLoginUser()), YES);
+    }
+}
+
+- (void)applyNicknameLayoutWithText:(NSString *)text
+                               font:(UIFont *)font
+                           twoLines:(BOOL)twoLines
+                     availableWidth:(double)width {
+    %orig(text, font, twoLines, width);
+    UILabel *lbl = [self respondsToSelector:@selector(nicknameTitleLabel)]
+        ? [self nicknameTitleLabel]
+        : ([self respondsToSelector:@selector(titleLabel)] ? [self titleLabel] : nil);
+    if ([lbl isKindOfClass:[UILabel class]]) {
+        KyoTokBindAndPaintNickLabel(lbl, YES, KyoTokUIDFromModel(KyoTokCurrentLoginUser()), YES);
+    }
+}
+
+- (void)layoutSubviews {
+    %orig;
+    UILabel *lbl = [self respondsToSelector:@selector(nicknameTitleLabel)]
+        ? [self nicknameTitleLabel]
+        : ([self respondsToSelector:@selector(titleLabel)] ? [self titleLabel] : nil);
+    if ([lbl isKindOfClass:[UILabel class]]) {
+        if ([KyoTokSettings boolForKey:@"nick_gradient"] ||
+            objc_getAssociatedObject(lbl, KyoTokNickOrigColorKey)) {
+            KyoTokBindAndPaintNickLabel(lbl, YES, KyoTokUIDFromModel(KyoTokCurrentLoginUser()), YES);
         }
-        UILabel *lbl = nil;
-        if (own) {
-            id switchVC = KyoTokReadIvarObj(self, "_switchAccountViewController");
-            id titleView = (switchVC && [switchVC respondsToSelector:@selector(infoSwitchAccountTitleView)])
-                ? [switchVC valueForKey:@"infoSwitchAccountTitleView"] : nil;
-            lbl = (titleView && [titleView respondsToSelector:@selector(nicknameTitleLabel)])
-                ? [titleView valueForKey:@"nicknameTitleLabel"] : nil;
-        } else {
-            lbl = KyoTokReadIvarObj(self, "_otherPageNameLabel");
-        }
-        if ([lbl isKindOfClass:[UILabel class]]) {
-            KyoTokPaintNickLabel(lbl, nil, own);
-        }
-    } @catch (__unused NSException *ex) {}
+    }
 }
 
 %end
@@ -628,12 +1210,65 @@ void KyoTokApplyLiveNickGradients(void) {
 
 %hook AWEIMInboxChatCollectionViewCell
 
-- (void)layoutSubviews {
+- (void)prepareForReuse {
     %orig;
-    if (![KyoTokSettings boolForKey:@"nick_gradient"]) return;
     @try {
         UIView *chatView = KyoTokReadIvarObj(self, "_chatView");
-        KyoTokStyleInboxCellNameLabel(chatView);
+        UILabel *lbl = KyoTokFindInboxCellNameLabel(chatView);
+        if (lbl) KyoTokResetNickLabelForReuse(lbl);
+    } @catch (__unused NSException *ex) {}
+}
+
+- (void)layoutSubviews {
+    %orig;
+    @try {
+        UIView *chatView = KyoTokReadIvarObj(self, "_chatView");
+        UILabel *lbl = KyoTokFindInboxCellNameLabel(chatView);
+        if (!lbl) return;
+        if (![KyoTokSettings boolForKey:@"nick_gradient"] &&
+            !objc_getAssociatedObject(lbl, KyoTokNickOrigColorKey)) {
+            return;
+        }
+        id chat = [self respondsToSelector:@selector(chat)] ? [self chat] : nil;
+        KyoTokBindAndPaintNickLabel(lbl, YES, KyoTokPeerUIDFromChatModel(chat), NO);
+    } @catch (__unused NSException *ex) {}
+}
+
+%end
+
+%hook AWEIMChatListStateCellContentView
+
+- (void)configureWith:(id)model configuration:(id)config {
+    %orig(model, config);
+    @try {
+        UILabel *lbl = KyoTokFindInboxCellNameLabel((UIView *)self);
+        if (!lbl) return;
+        if (![KyoTokSettings boolForKey:@"nick_gradient"] &&
+            !objc_getAssociatedObject(lbl, KyoTokNickOrigColorKey)) {
+            return;
+        }
+        NSString *peerUID = KyoTokPeerUIDFromChatModel(model);
+        if (!peerUID.length && model && [model respondsToSelector:@selector(chat)]) {
+            peerUID = KyoTokPeerUIDFromChatModel([model valueForKey:@"chat"]);
+        }
+        if (!peerUID.length) {
+            UIView *cur = self.superview;
+            for (int up = 0; cur && up < 5; up++, cur = cur.superview) {
+                if ([cur respondsToSelector:@selector(chat)]) {
+                    peerUID = KyoTokPeerUIDFromChatModel([cur valueForKey:@"chat"]);
+                    if (peerUID.length) break;
+                }
+            }
+        }
+        KyoTokBindAndPaintNickLabel(lbl, YES, peerUID, NO);
+    } @catch (__unused NSException *ex) {}
+}
+
+- (void)inboxCellPrepareForReuse {
+    %orig;
+    @try {
+        UILabel *lbl = KyoTokFindInboxCellNameLabel((UIView *)self);
+        if (lbl) KyoTokResetNickLabelForReuse(lbl);
     } @catch (__unused NSException *ex) {}
 }
 
