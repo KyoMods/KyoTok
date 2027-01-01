@@ -16,6 +16,7 @@ if [[ ! -f "$sourceIPA" ]]; then
 fi
 out="$root/build/theos"
 scripts/build-theos.sh
+ldid -r "$out/KyoTok.dylib"
 tmp=$(mktemp -d "$out/pack.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
@@ -26,7 +27,6 @@ unzip -q "$sourceIPA" "$main" "$app/Info.plist"
 mkdir -p "$app/Frameworks"
 cp "$out/KyoTok.dylib" "$lib"
 ldid -r "$main"
-ldid -r "$lib"
 app_version=$(python3 - "$main" "$app/Info.plist" "$root/assets/icons" "$app" "$sourceIPA" "$bundle_id" <<'PY'
 import sys,struct,zlib,plistlib,pathlib,subprocess,tempfile,zipfile,io,re
 exe,info,icons_dir,app_dir,source_ipa=map(pathlib.Path,sys.argv[1:6])
@@ -324,7 +324,7 @@ with zipfile.ZipFile(ipa_path, 'r') as z:
 PY
 unzip -tq unsigned.ipa
 unzip -p unsigned.ipa "$main" | cmp - "$main"
-unzip -p unsigned.ipa "$lib" | cmp - "$lib"
+unzip -p unsigned.ipa "$lib" | cmp - "$out/KyoTok.dylib"
 if zipinfo -l unsigned.ipa | awk '$1 ~ /^l/ {found=1} END {exit !found}'; then
     echo 'Unexpected symlink in IPA' >&2
     exit 1
