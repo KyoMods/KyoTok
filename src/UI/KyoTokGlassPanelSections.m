@@ -1337,6 +1337,14 @@ static NSString *KyoTokPreviewDisplayName(void) {
     }
     [outer addArrangedSubview:grid];
 
+    BOOL custom = [active.identifier isEqualToString:@"custom"];
+    KyoTokNavRow *customRow = [[KyoTokNavRow alloc] initWithSymbol:@"paintpalette"
+                                                           title:KyoTokTr(@"Свои цвета") subtitle:nil
+                                                           value:custom ? KyoTokL(@"Выбрано", @"Selected") : nil
+                                                     valueActive:custom trailingSymbol:@"chevron.right" showSeparator:NO];
+    [customRow addTarget:self action:@selector(handleCustomNickGradientTap) forControlEvents:UIControlEventTouchUpInside];
+    [outer addArrangedSubview:customRow];
+
     NSInteger scopeIdx = [scope isEqualToString:@"mine"] ? 1 : 0;
     [outer addArrangedSubview:[self buildChipSelectorWithTitle:KyoTokL(@"Кому применять", @"Apply To")
                                                         labels:@[ KyoTokL(@"Все ники", @"All Nicknames"),

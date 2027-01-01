@@ -127,13 +127,18 @@ static UIColor *KyoTokColorFromHexRGB(uint32_t hex) {
     return [UIColor colorWithRed:r green:g blue:b alpha:1.0];
 }
 
+static NSTimer *KyoTokNickShimmerTimer;
+static NSUInteger KyoTokNickShimmerFrame;
+static const NSUInteger KyoTokNickShimmerFrames = 16;
+
 static UIColor *KyoTokGradientPatternColor(KyoTokNickGradientOption *preset,
                                            CGFloat textWidth,
-                                           CGFloat startX) {
+                                           CGFloat startX,
+                                           NSUInteger shimmerFrame) {
     if (!preset || preset.hexColors.count == 0) return nil;
     CGFloat span = MAX(12.0, ceil(textWidth / 4.0) * 4.0);
     CGFloat offset = MAX(0.0, round(startX / 4.0) * 4.0);
-    NSString *key = [NSString stringWithFormat:@"%@|%.0f|%.0f", preset.identifier, span, offset];
+    NSString *key = [NSString stringWithFormat:@"%@|%.0f|%.0f|%lu", preset.hexColors, span, offset, (unsigned long)shimmerFrame];
     UIColor *cached = [KyoTokNickPatternCache() objectForKey:key];
     if (cached) return cached;
 
@@ -156,13 +161,25 @@ static UIColor *KyoTokGradientPatternColor(KyoTokNickGradientOption *preset,
         }
         CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
         CGGradientRef grad = CGGradientCreateWithColors(cs, (__bridge CFArrayRef)cgColors, NULL);
+        if (grad) {
+            CGContextDrawLinearGradient(cg, grad, CGPointMake(offset, 0), CGPointMake(offset + span, 0),
+                                        kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+            CGGradientRelease(grad);
+        }
+        if (shimmerFrame) {
+            CGFloat progress = (CGFloat)(shimmerFrame - 1) / (KyoTokNickShimmerFrames - 1);
+            CGFloat halfWidth = span * 0.28;
+            CGFloat center = offset - halfWidth + progress * (span + 2 * halfWidth);
+            CGFloat components[] = { 1, 1, 1, 0, 1, 1, 1, 0.28, 1, 1, 1, 0 };
+            CGGradientRef sheen = CGGradientCreateWithColorComponents(cs, components, NULL, 3);
+            if (sheen) {
+                CGContextClipToRect(cg, CGRectMake(offset, 0, span, totalH));
+                CGContextDrawLinearGradient(cg, sheen, CGPointMake(center - halfWidth, 0),
+                                            CGPointMake(center + halfWidth, 0), 0);
+                CGGradientRelease(sheen);
+            }
+        }
         CGColorSpaceRelease(cs);
-        if (!grad) return;
-        CGContextDrawLinearGradient(cg, grad,
-                                    CGPointMake(offset, 0.0),
-                                    CGPointMake(offset + span, 0.0),
-                                    kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
-        CGGradientRelease(grad);
     }];
 
     UIColor *pattern = img ? [UIColor colorWithPatternImage:img] : nil;
@@ -401,9 +418,6 @@ static void KyoTokSetLabelForegroundColorPreservingFont(UILabel *label, UIColor 
                 }];
                 label.attributedText = mut;
             }
-            if (![label.textColor isEqual:color]) {
-                label.textColor = color;
-            }
         } else {
             if (![label.textColor isEqual:color]) {
                 label.textColor = color;
@@ -470,7 +484,7 @@ static void KyoTokBindAndPaintNickLabel(UILabel *label,
                                         BOOL hasExplicitOwner,
                                         NSString *knownUID,
                                         BOOL forceMine) {
-    if (KyoTokNickApplyDepth > 0) return;
+    if (!NSThread.isMainThread || KyoTokNickApplyDepth > 0) return;
     if (![label isKindOfClass:[UILabel class]]) return;
     if (KyoTokIsExcludedNickAncestor(label)) return;
 
@@ -503,7 +517,10 @@ static void KyoTokBindAndPaintNickLabel(UILabel *label,
     }
 
     NSString *text = KyoTokLabelPlainText(label);
-    if (!text.length) return;
+    if (!KyoTokStripInvisibleAndAttachments(text).length) {
+        KyoTokRestoreNickLabelColor(label);
+        return;
+    }
 
     NSString *scope = [KyoTokSettings nickGradientScope];
     if ([scope isEqualToString:@"mine"] && !forceMine && !KyoTokMatchesCurrentUser(knownUID, text)) {
@@ -516,8 +533,9 @@ static void KyoTokBindAndPaintNickLabel(UILabel *label,
     KyoTokMeasureNickSpan(label, text, &startX, &width);
     CGFloat spanBucket = ceil(width / 4.0) * 4.0;
     CGFloat offsetBucket = round(startX / 4.0) * 4.0;
-    NSString *sig = [NSString stringWithFormat:@"%@|%@|%.0f|%.0f|%@",
-                     preset.identifier, scope, spanBucket, offsetBucket, text];
+    NSUInteger frame = label.window ? KyoTokNickShimmerFrame : 0;
+    NSString *sig = [NSString stringWithFormat:@"%@|%@|%.0f|%.0f|%lu|%@",
+                     preset.hexColors, scope, spanBucket, offsetBucket, (unsigned long)frame, text];
 
     NSString *lastSig = objc_getAssociatedObject(label, KyoTokNickLastSigKey);
     UIColor *currentColor = (label.attributedText.length > 0)
@@ -543,7 +561,7 @@ static void KyoTokBindAndPaintNickLabel(UILabel *label,
         }
     }
 
-    UIColor *pattern = KyoTokGradientPatternColor(preset, width, startX);
+    UIColor *pattern = KyoTokGradientPatternColor(preset, width, startX, frame);
     if (!pattern) return;
     KyoTokSetLabelForegroundColorPreservingFont(label, pattern);
     objc_setAssociatedObject(label, KyoTokNickLastSigKey, sig, OBJC_ASSOCIATION_COPY_NONATOMIC);
@@ -832,15 +850,51 @@ static void KyoTokPaintFeedAuthorElement(AWEPlayInteractionAuthorElement *elem) 
     } @catch (__unused NSException *ex) {}
 }
 
+static void KyoTokRepaintNickLabels(BOOL visibleOnly) {
+    for (UILabel *label in KyoTokWeakAll(KyoTokTrackedNickLabels())) {
+        UIWindow *window = label.window;
+        if (!window) {
+            if (!visibleOnly) {
+                objc_setAssociatedObject(label, KyoTokNickLastSigKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
+            }
+            continue;
+        }
+        if (visibleOnly) {
+            if (!objc_getAssociatedObject(label, KyoTokNickLastSigKey) ||
+                !CGRectIntersectsRect(window.bounds, [label convertRect:label.bounds toView:window])) continue;
+            UIView *ancestor = label;
+            while (ancestor && !ancestor.hidden && ancestor.alpha > 0.01) ancestor = ancestor.superview;
+            if (ancestor) continue;
+        }
+        KyoTokPaintNickLabel(label, nil, NO);
+    }
+}
+
+static void KyoTokUpdateNickShimmerTimer(void) {
+    BOOL enabled = [KyoTokSettings boolForKey:@"nick_gradient"] && [KyoTokSettings boolForKey:@"nick_gradient_shimmer"] &&
+        !UIAccessibilityIsReduceMotionEnabled() && UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+    if (!enabled) {
+        [KyoTokNickShimmerTimer invalidate];
+        KyoTokNickShimmerTimer = nil;
+        KyoTokNickShimmerFrame = 0;
+    } else if (!KyoTokNickShimmerTimer) {
+        CFTimeInterval start = CACurrentMediaTime();
+        KyoTokNickShimmerTimer = [NSTimer timerWithTimeInterval:0.09 repeats:YES block:^(__unused NSTimer *timer) {
+            CFTimeInterval position = fmod(CACurrentMediaTime() - start, 5.0);
+            NSUInteger frame = position < 1.44 ? MIN(KyoTokNickShimmerFrames, 1 + (NSUInteger)(position / 0.09)) : 0;
+            if (KyoTokNickShimmerFrame == frame) return;
+            KyoTokNickShimmerFrame = frame;
+            KyoTokRepaintNickLabels(YES);
+        }];
+        KyoTokNickShimmerTimer.tolerance = 0.01;
+        [NSRunLoop.mainRunLoop addTimer:KyoTokNickShimmerTimer forMode:NSDefaultRunLoopMode];
+    }
+}
+
 void KyoTokApplyLiveNickGradients(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        for (UILabel *label in KyoTokWeakAll(KyoTokTrackedNickLabels())) {
-            if (!label.window) {
-                objc_setAssociatedObject(label, KyoTokNickLastSigKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
-                continue;
-            }
-            KyoTokPaintNickLabel(label, nil, NO);
-        }
+        KyoTokUpdateNickShimmerTimer();
+        KyoTokRepaintNickLabels(NO);
     });
 }
 
@@ -1282,5 +1336,10 @@ void KyoTokInitNickGradientHooks(void) {
     Class commentUserCls = objc_getClass("_TtC17TikTokCommentImpl22TTKCommentUsernameView");
     if (commentUserCls) {
         %init(CommentNickGradientHooks, KyoTokCommentUsernameView = commentUserCls);
+    }
+    for (NSNotificationName name in @[ UIApplicationDidBecomeActiveNotification, UIApplicationDidEnterBackgroundNotification,
+                                       UIAccessibilityReduceMotionStatusDidChangeNotification ]) {
+        [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
+                                                   usingBlock:^(__unused NSNotification *note) { KyoTokApplyLiveNickGradients(); }];
     }
 }

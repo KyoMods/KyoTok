@@ -1283,6 +1283,41 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
     [KyoTokSettings setNickGradientScope:scope];
 }
 
+- (void)handleCustomNickGradientTap {
+    UIViewController *presenter = self.window.rootViewController;
+    if (!presenter || presenter.presentedViewController) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:KyoTokTr(@"Свои цвета")
+                                                                   message:KyoTokTr(@"Введите два или три цвета в формате #RRGGBB")
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    NSArray<NSString *> *colors = [KyoTokSettings customNickGradientHexColors];
+    for (NSUInteger i = 0; i < 3; i++) {
+        [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+            field.text = i < colors.count ? colors[i] : nil;
+            field.placeholder = i < 2 ? @"#RRGGBB" : KyoTokTr(@"Третий цвет (необязательно)");
+            field.keyboardType = UIKeyboardTypeASCIICapable;
+            field.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
+            field.autocorrectionType = UITextAutocorrectionTypeNo;
+            field.spellCheckingType = UITextSpellCheckingTypeNo;
+        }];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokTr(@"Отмена") style:UIAlertActionStyleCancel handler:nil]];
+    __weak UIAlertController *weakAlert = alert;
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Применить", @"Apply")
+                                             style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        NSArray<UITextField *> *fields = weakAlert.textFields;
+        if (fields.count != 3) return;
+        NSMutableArray *values = [NSMutableArray arrayWithArray:@[ fields[0].text ?: @"", fields[1].text ?: @"" ]];
+        NSString *third = [fields[2].text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (third.length) [values addObject:third];
+        if (![KyoTokSettings setCustomNickGradientHexColors:values]) {
+            [KyoTokGlassPanel showToast:KyoTokTr(@"Проверьте HEX-коды цветов")];
+            return;
+        }
+        if (![KyoTokSettings boolForKey:@"nick_gradient"]) [KyoTokSettings setBool:YES forKey:@"nick_gradient"];
+    }]];
+    [presenter presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)handleProfileEffectTileTap:(UIControl *)sender {
     NSArray<KyoTokProfileEffectOption *> *effects = [KyoTokSettings allProfileEffects];
     if (sender.tag < 0 || sender.tag >= (NSInteger)effects.count) return;

@@ -443,6 +443,7 @@ void KyoTokHandleSettingChanged(NSString *changed) {
         if ([changed isEqualToString:@"__reset__"]) {
             KyoTokApplyLivePlaybackRate();
             KyoTokApplyLiveVideoEngineSettings();
+            KyoTokApplyLiveNickGradients();
         }
         KyoTokScheduleFeedRefresh(YES, KyoTokL(@"Лента обновлена", @"Feed refreshed"));
     } else if ([changed isEqualToString:@"mute_on_launch"]) {
@@ -498,6 +499,7 @@ void KyoTokHandleSettingChanged(NSString *changed) {
         KyoTokProfileEffectOption *eff = [KyoTokSettings activeProfileEffectOption];
         [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Эффект профиля: %@", @"Profile Effect: %@"), eff.name]];
     } else if ([changed isEqualToString:@"nick_gradient"] ||
+               [changed isEqualToString:@"nick_gradient_shimmer"] ||
                [changed isEqualToString:@"nick_gradient_preset"] ||
                [changed isEqualToString:@"nick_gradient_scope"]) {
         KyoTokApplyLiveNickGradients();

@@ -206,6 +206,8 @@ extern CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) CF_
 + (void)setSelectedNickGradientID:(NSString *)identifier;
 + (KyoTokNickGradientOption *)activeNickGradientOption;
 + (NSString *)nickGradientScope;
++ (NSArray<NSString *> *)customNickGradientHexColors;
++ (BOOL)setCustomNickGradientHexColors:(NSArray<NSString *> *)colors;
 + (void)setNickGradientScope:(NSString *)scope;
 
 // Visual streak overlay settings (local display only; never alters server state).
