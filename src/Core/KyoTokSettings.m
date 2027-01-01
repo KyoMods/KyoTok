@@ -44,6 +44,7 @@ static NSString * const KyoTokTabGlassPillAlphaKey = @"KyoTok.tabGlass.pillAlpha
 static NSString * const KyoTokTabGlassAutoFitKey = @"KyoTok.tabGlass.autoFit";
 static NSString * const KyoTokLiquidSuiteExpandedKey = @"KyoTok.liquidSuite.expanded";
 static NSString * const KyoTokLanguageDefaultsKey = @"KyoTok.language";
+static NSString * const KyoTokScreenTimeLimitDefaultsKey = @"KyoTok.screenTimeLimitMinutes";
 static NSString * const KyoTokOnboardingCompletedKey = @"KyoTok.onboardingCompleted";
 
 @implementation KyoTokSectionInfo
@@ -1720,7 +1721,7 @@ static NSString *KyoTokTodayDateKey(void) {
 
 #pragma mark - Tab bar Liquid Glass settings
 
-static void KyoTokPostTabGlassChange(NSString *key) {
+static void KyoTokPostSettingChange(NSString *key) {
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
                                                           object:nil
@@ -1736,7 +1737,7 @@ static void KyoTokPostTabGlassChange(NSString *key) {
 + (void)setTabGlassStyle:(NSString *)style {
     NSString *normalized = [style isEqualToString:@"clear"] ? @"clear" : @"regular";
     [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokTabGlassStyleKey];
-    KyoTokPostTabGlassChange(@"tabGlass_style");
+    KyoTokPostSettingChange(@"tabGlass_style");
 }
 
 + (NSString *)tabGlassTheme {
@@ -1748,7 +1749,7 @@ static void KyoTokPostTabGlassChange(NSString *key) {
 + (void)setTabGlassTheme:(NSString *)theme {
     NSString *normalized = ([theme isEqualToString:@"dark"] || [theme isEqualToString:@"light"]) ? theme : @"auto";
     [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokTabGlassThemeKey];
-    KyoTokPostTabGlassChange(@"tabGlass_theme");
+    KyoTokPostSettingChange(@"tabGlass_theme");
 }
 
 + (NSString *)tabGlassTintID {
@@ -1772,7 +1773,7 @@ static void KyoTokPostTabGlassChange(NSString *key) {
         }
     }
     [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokTabGlassTintIDKey];
-    KyoTokPostTabGlassChange(@"tabGlass_tint");
+    KyoTokPostSettingChange(@"tabGlass_tint");
 }
 
 + (double)tabGlassTintAlpha {
@@ -1785,7 +1786,7 @@ static void KyoTokPostTabGlassChange(NSString *key) {
 + (void)setTabGlassTintAlpha:(double)alpha {
     double clamped = fmin(fmax(alpha, 0.0), 0.45);
     [NSUserDefaults.standardUserDefaults setDouble:clamped forKey:KyoTokTabGlassTintAlphaKey];
-    KyoTokPostTabGlassChange(@"tabGlass_tintAlpha");
+    KyoTokPostSettingChange(@"tabGlass_tintAlpha");
 }
 
 + (double)tabGlassRadius {
@@ -1799,7 +1800,7 @@ static void KyoTokPostTabGlassChange(NSString *key) {
 + (void)setTabGlassRadius:(double)radius {
     double normalized = (radius <= 0.5) ? 0.0 : fmin(fmax(radius, 16.0), 34.0);
     [NSUserDefaults.standardUserDefaults setDouble:normalized forKey:KyoTokTabGlassRadiusKey];
-    KyoTokPostTabGlassChange(@"tabGlass_radius");
+    KyoTokPostSettingChange(@"tabGlass_radius");
 }
 
 + (BOOL)tabGlassShadowEnabled {
@@ -1810,7 +1811,7 @@ static void KyoTokPostTabGlassChange(NSString *key) {
 
 + (void)setTabGlassShadowEnabled:(BOOL)enabled {
     [NSUserDefaults.standardUserDefaults setBool:enabled forKey:KyoTokTabGlassShadowKey];
-    KyoTokPostTabGlassChange(@"tabGlass_shadow");
+    KyoTokPostSettingChange(@"tabGlass_shadow");
 }
 
 + (BOOL)tabGlassPillEnabled {
@@ -1821,7 +1822,7 @@ static void KyoTokPostTabGlassChange(NSString *key) {
 
 + (void)setTabGlassPillEnabled:(BOOL)enabled {
     [NSUserDefaults.standardUserDefaults setBool:enabled forKey:KyoTokTabGlassPillKey];
-    KyoTokPostTabGlassChange(@"tabGlass_pill");
+    KyoTokPostSettingChange(@"tabGlass_pill");
 }
 
 + (double)tabGlassPillAlpha {
@@ -1834,7 +1835,7 @@ static void KyoTokPostTabGlassChange(NSString *key) {
 + (void)setTabGlassPillAlpha:(double)alpha {
     double clamped = fmin(fmax(alpha, 0.08), 0.45);
     [NSUserDefaults.standardUserDefaults setDouble:clamped forKey:KyoTokTabGlassPillAlphaKey];
-    KyoTokPostTabGlassChange(@"tabGlass_pillAlpha");
+    KyoTokPostSettingChange(@"tabGlass_pillAlpha");
 }
 
 + (BOOL)tabGlassAutoFit {
@@ -1845,7 +1846,7 @@ static void KyoTokPostTabGlassChange(NSString *key) {
 
 + (void)setTabGlassAutoFit:(BOOL)autoFit {
     [NSUserDefaults.standardUserDefaults setBool:autoFit forKey:KyoTokTabGlassAutoFitKey];
-    KyoTokPostTabGlassChange(@"tabGlass_autoFit");
+    KyoTokPostSettingChange(@"tabGlass_autoFit");
 }
 
 + (BOOL)isTabGlassCustomized {
@@ -1871,7 +1872,7 @@ static void KyoTokPostTabGlassChange(NSString *key) {
     [defaults removeObjectForKey:KyoTokTabGlassPillKey];
     [defaults removeObjectForKey:KyoTokTabGlassPillAlphaKey];
     [defaults removeObjectForKey:KyoTokTabGlassAutoFitKey];
-    KyoTokPostTabGlassChange(@"tabGlass_reset");
+    KyoTokPostSettingChange(@"tabGlass_reset");
 }
 
 + (NSString *)tabGlassSummary {
@@ -2082,6 +2083,16 @@ static NSString *KyoTokCachedLanguageCode = nil;
     return [[self languageCode] isEqualToString:@"ru"];
 }
 
++ (NSInteger)screenTimeLimitMinutes {
+    NSInteger minutes = [NSUserDefaults.standardUserDefaults integerForKey:KyoTokScreenTimeLimitDefaultsKey];
+    return MIN(1440, MAX(0, minutes));
+}
+
++ (void)setScreenTimeLimitMinutes:(NSInteger)minutes {
+    [NSUserDefaults.standardUserDefaults setInteger:MIN(1440, MAX(0, minutes)) forKey:KyoTokScreenTimeLimitDefaultsKey];
+    KyoTokPostSettingChange(@"screen_time_limit");
+}
+
 + (BOOL)hasCompletedOnboarding {
     return [NSUserDefaults.standardUserDefaults boolForKey:KyoTokOnboardingCompletedKey];
 }
@@ -2148,6 +2159,7 @@ static NSString *KyoTokCachedLanguageCode = nil;
         [defaults removeObjectForKey:KyoTokNickGradientIDDefaultsKey];
         [defaults removeObjectForKey:KyoTokNickGradientScopeDefaultsKey];
         [defaults removeObjectForKey:KyoTokCustomNickColorsDefaultsKey];
+        [defaults removeObjectForKey:KyoTokScreenTimeLimitDefaultsKey];
         [defaults removeObjectForKey:KyoTokVisualStreakDaysDefaultsKey];
         [defaults removeObjectForKey:KyoTokVisualStreakModeDefaultsKey];
         [defaults removeObjectForKey:KyoTokStreakModeDefaultsKey];

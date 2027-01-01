@@ -178,6 +178,14 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Матовая подложка под нижним баром": @"Frosted backdrop under the bottom bar",
 
             // System items
+            @"Экранное время сегодня": @"Screen Time Today",
+            @"Дневной лимит: %ld мин": @"Daily limit: %ld min",
+            @"Дневной лимит выключен": @"Daily limit off",
+            @"Дневной лимит": @"Daily Limit",
+            @"Введите лимит в минутах (от 1 до 1440). 0 выключает напоминание.": @"Enter a limit in minutes (1–1440). Enter 0 to turn off the reminder.",
+            @"Введите число от 0 до 1440": @"Enter a number from 0 to 1440",
+            @"%ld мин": @"%ld min",
+            @"%ld ч %02ld мин": @"%ld hr %02ld min",
             @"Защита Face ID": @"Biometric Lock",
             @"Запрашивать биометрию или код-пароль для настроек KyoTok": @"Require biometrics or a passcode for KyoTok settings",
             @"Открыть настройки KyoTok": @"Open KyoTok settings",

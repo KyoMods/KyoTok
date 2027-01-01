@@ -1,4 +1,5 @@
 #import "KyoTokUIPrivate.h"
+#import "KyoTokScreenTime.h"
 #import <objc/runtime.h>
 
 @implementation KyoTokGlassPanel (Sections)
@@ -1994,7 +1995,15 @@ static NSString *KyoTokPreviewDisplayName(void) {
     [resetButton.heightAnchor constraintEqualToConstant:48.0].active = YES;
     [resetButton addTarget:self action:@selector(handleResetTap) forControlEvents:UIControlEventTouchUpInside];
 
-    UIView *card = [self buildGroupCardWithViews:@[ infoRow, onboardingRow, resetButton ]];
+    NSInteger limit = [KyoTokSettings screenTimeLimitMinutes];
+    NSString *limitText = limit > 0 ? [NSString stringWithFormat:KyoTokTr(@"Дневной лимит: %ld мин"), (long)limit]
+                                   : KyoTokTr(@"Дневной лимит выключен");
+    KyoTokNavRow *usage = [[KyoTokNavRow alloc] initWithSymbol:@"hourglass" title:KyoTokTr(@"Экранное время сегодня")
+                                                        subtitle:limitText value:KyoTokScreenTimeSummary()
+                                                     valueActive:YES trailingSymbol:@"chevron.right" showSeparator:YES];
+    [usage addTarget:self action:@selector(handleScreenTimeLimitTap) forControlEvents:UIControlEventTouchUpInside];
+    self.screenTimeRow = usage;
+    UIView *card = [self buildGroupCardWithViews:@[ usage, infoRow, onboardingRow, resetButton ]];
     [self.contentStack addArrangedSubview:card];
 }
 

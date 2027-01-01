@@ -1,6 +1,7 @@
 #import "KyoTokUIPrivate.h"
 #import "KyoTokHooksPrivate.h"
 #import "KyoTokMediaExport.h"
+#import "KyoTokScreenTime.h"
 #import <LocalAuthentication/LocalAuthentication.h>
 
 @interface KyoTokGlassPanel ()
@@ -567,6 +568,8 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
                                              object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(closeLockedSettingsOnBackground:)
                                                name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(handleScreenTimeChange:)
+                                               name:KyoTokScreenTimeDidChangeNotification object:nil];
     return self;
 }
 
@@ -645,6 +648,41 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
 
 - (void)handleLocalAudioTap:(UIControl *)sender {
     KyoTokPresentLocalAudioPicker(self.window.rootViewController, sender);
+}
+
+- (void)handleScreenTimeChange:(__unused NSNotification *)note {
+    if (!self.screenTimeRow) return;
+    NSInteger limit = [KyoTokSettings screenTimeLimitMinutes];
+    self.screenTimeRow.valueLabel.text = KyoTokScreenTimeSummary();
+    self.screenTimeRow.subtitleLabel.text = limit > 0
+        ? [NSString stringWithFormat:KyoTokTr(@"Дневной лимит: %ld мин"), (long)limit]
+        : KyoTokTr(@"Дневной лимит выключен");
+}
+
+- (void)handleScreenTimeLimitTap {
+    UIViewController *presenter = self.window.rootViewController;
+    if (presenter.presentedViewController) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:KyoTokTr(@"Дневной лимит")
+                                                                   message:KyoTokTr(@"Введите лимит в минутах (от 1 до 1440). 0 выключает напоминание.")
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.keyboardType = UIKeyboardTypeNumberPad;
+        field.text = [NSString stringWithFormat:@"%ld", (long)[KyoTokSettings screenTimeLimitMinutes]];
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokTr(@"Отмена") style:UIAlertActionStyleCancel handler:nil]];
+    __weak UIAlertController *weakAlert = alert;
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Применить", @"Apply")
+                                             style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        NSString *text = weakAlert.textFields.firstObject.text ?: @"";
+        NSScanner *scanner = [NSScanner scannerWithString:text];
+        NSInteger minutes = 0;
+        if (![scanner scanInteger:&minutes] || !scanner.isAtEnd || minutes < 0 || minutes > 1440) {
+            [KyoTokGlassPanel showToast:KyoTokTr(@"Введите число от 0 до 1440")];
+            return;
+        }
+        [KyoTokSettings setScreenTimeLimitMinutes:minutes];
+    }]];
+    [presenter presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)handleClearSavedDMsTap {

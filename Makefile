@@ -13,6 +13,7 @@ KyoTok_FILES := \
 	src/Core/KyoTokAuthFix.x \
 	src/Core/KyoTokL10n.m \
 	src/Core/KyoTokSettings.m \
+	src/Core/KyoTokScreenTime.m \
 	src/Pet/KyoTokPetSprites.m \
 	src/Pet/KyoTokPet.m \
 	src/UI/KyoTokUIComponents.m \
