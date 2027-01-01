@@ -2231,14 +2231,19 @@ static void KyoTokPerformAutoRepost(AWEAwemeModel *aweme,
             finish(NO, YES);
         });
 
-        if (usePublisher && publisher) {
-            os_log(OS_LOG_DEFAULT, "KyoTok auto-repost sending via TTKRepostPublisher %{public}@", itemID);
-            [publisher publishWithModel:publishModel];
-        } else if (dc) {
-            os_log(OS_LOG_DEFAULT, "KyoTok auto-repost sending via TTKUpvoteDataController %{public}@", itemID);
-            [dc publishUpvoteWithModel:publishModel];
-        } else {
-            finish(NO, NO);
+        KyoTokBypassRepostConfirm = YES;
+        @try {
+            if (usePublisher && publisher) {
+                os_log(OS_LOG_DEFAULT, "KyoTok auto-repost sending via TTKRepostPublisher %{public}@", itemID);
+                [publisher publishWithModel:publishModel];
+            } else if (dc) {
+                os_log(OS_LOG_DEFAULT, "KyoTok auto-repost sending via TTKUpvoteDataController %{public}@", itemID);
+                [dc publishUpvoteWithModel:publishModel];
+            } else {
+                finish(NO, NO);
+            }
+        } @finally {
+            KyoTokBypassRepostConfirm = NO;
         }
     } @catch (NSException *ex) {
         os_log_error(OS_LOG_DEFAULT, "KyoTok auto-repost publish exception: %{public}@", ex.reason ?: @"?");

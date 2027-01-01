@@ -1,4 +1,5 @@
 #import "KyoTokUIPrivate.h"
+#import "KyoTokHooksPrivate.h"
 
 @interface KyoTokFloatingToggle : KyoTokGlassCircleButton
 @property (nonatomic, weak) KyoTokGlassPanel *panel;
@@ -23,6 +24,10 @@ static KyoTokOverlayWindow *KyoTokSharedOverlayWindow = nil;
 static BOOL KyoTokPendingPresent = NO;
 static __weak UIView *KyoTokActiveToastView = nil;
 static NSUInteger KyoTokToastGeneration = 0;
+static __weak UIControl *KyoTokLaunchMutePillView = nil;
+static BOOL KyoTokPendingLaunchMutePill = NO;
+static __weak UIView *KyoTokHoldSpeedPillView = nil;
+static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
 
 @implementation KyoTokGlassPanel
 
@@ -161,6 +166,146 @@ static NSUInteger KyoTokToastGeneration = 0;
     });
 }
 
++ (void)handleLaunchMutePillTap {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    KyoTokDisarmLaunchMute(YES);
+}
+
++ (void)setLaunchMutePillVisible:(BOOL)visible {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        KyoTokPendingLaunchMutePill = visible;
+        if (!KyoTokSharedOverlayWindow) return;
+        UIView *host = KyoTokSharedOverlayWindow.rootViewController.view;
+        if (!host) return;
+
+        UIControl *existing = KyoTokLaunchMutePillView;
+        if (!visible) {
+            if (!existing) return;
+            [UIView animateWithDuration:0.18 animations:^{
+                existing.alpha = 0.0;
+                existing.transform = CGAffineTransformMakeScale(0.92, 0.92);
+            } completion:^(BOOL finished) {
+                [existing removeFromSuperview];
+            }];
+            return;
+        }
+        if (existing && existing.superview) return;
+
+        KyoTokSpringControl *pill = [[KyoTokSpringControl alloc] initWithFrame:CGRectZero];
+        pill.translatesAutoresizingMaskIntoConstraints = NO;
+        pill.backgroundColor = [UIColor colorWithRed:0.08 green:0.09 blue:0.11 alpha:0.78];
+        pill.layer.cornerCurve = kCACornerCurveContinuous;
+        pill.layer.cornerRadius = 17.0;
+        pill.layer.borderWidth = 0.5;
+        pill.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.20].CGColor;
+        pill.alpha = 0.0;
+        pill.transform = CGAffineTransformMakeScale(0.92, 0.92);
+        [pill addTarget:self action:@selector(handleLaunchMutePillTap) forControlEvents:UIControlEventTouchUpInside];
+
+        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:13.0 weight:UIImageSymbolWeightSemibold];
+        UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"speaker.slash.fill" withConfiguration:cfg]];
+        icon.tintColor = KyoTokTextPrimary();
+        icon.userInteractionEnabled = NO;
+        icon.translatesAutoresizingMaskIntoConstraints = NO;
+
+        UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectZero];
+        lbl.text = KyoTokL(@"Звук выкл", @"Muted");
+        lbl.font = KyoTokRoundedFont(12.5, UIFontWeightSemibold);
+        lbl.textColor = KyoTokTextPrimary();
+        lbl.userInteractionEnabled = NO;
+        lbl.translatesAutoresizingMaskIntoConstraints = NO;
+
+        [pill addSubview:icon];
+        [pill addSubview:lbl];
+
+        KyoTokGlassPanel *panel = [self installedPanel];
+        if (panel) {
+            [host insertSubview:pill belowSubview:panel];
+        } else {
+            [host addSubview:pill];
+        }
+        KyoTokLaunchMutePillView = pill;
+
+        [NSLayoutConstraint activateConstraints:@[
+            [pill.leadingAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.leadingAnchor constant:14.0],
+            [pill.topAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.topAnchor constant:54.0],
+            [pill.heightAnchor constraintEqualToConstant:34.0],
+
+            [icon.leadingAnchor constraintEqualToAnchor:pill.leadingAnchor constant:11.0],
+            [icon.centerYAnchor constraintEqualToAnchor:pill.centerYAnchor],
+            [lbl.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:6.0],
+            [lbl.trailingAnchor constraintEqualToAnchor:pill.trailingAnchor constant:-12.0],
+            [lbl.centerYAnchor constraintEqualToAnchor:pill.centerYAnchor],
+        ]];
+
+        [UIView animateWithDuration:0.22 animations:^{
+            pill.alpha = 1.0;
+            pill.transform = CGAffineTransformIdentity;
+        }];
+    });
+}
+
++ (void)setHoldSpeedIndicatorRate:(double)rate visible:(BOOL)visible {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!KyoTokSharedOverlayWindow) return;
+        UIView *host = KyoTokSharedOverlayWindow.rootViewController.view;
+        if (!host) return;
+
+        UIView *pill = KyoTokHoldSpeedPillView;
+        if (!visible) {
+            if (!pill) return;
+            [UIView animateWithDuration:0.14 animations:^{
+                pill.alpha = 0.0;
+            } completion:^(BOOL finished) {
+                if (pill.alpha < 0.05) {
+                    pill.hidden = YES;
+                }
+            }];
+            return;
+        }
+
+        if (!pill) {
+            UIView *container = [[UIView alloc] initWithFrame:CGRectZero];
+            container.translatesAutoresizingMaskIntoConstraints = NO;
+            container.backgroundColor = [UIColor colorWithRed:0.06 green:0.07 blue:0.09 alpha:0.80];
+            container.layer.cornerCurve = kCACornerCurveContinuous;
+            container.layer.cornerRadius = 15.0;
+            container.layer.borderWidth = 0.5;
+            container.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
+            container.userInteractionEnabled = NO;
+            container.alpha = 0.0;
+
+            UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectZero];
+            lbl.font = [UIFont monospacedDigitSystemFontOfSize:13.0 weight:UIFontWeightBold];
+            lbl.textColor = [UIColor whiteColor];
+            lbl.textAlignment = NSTextAlignmentCenter;
+            lbl.userInteractionEnabled = NO;
+            lbl.translatesAutoresizingMaskIntoConstraints = NO;
+            [container addSubview:lbl];
+
+            [host addSubview:container];
+            [NSLayoutConstraint activateConstraints:@[
+                [container.centerXAnchor constraintEqualToAnchor:host.centerXAnchor],
+                [container.topAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.topAnchor constant:54.0],
+                [container.heightAnchor constraintEqualToConstant:30.0],
+                [lbl.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:13.0],
+                [lbl.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-13.0],
+                [lbl.centerYAnchor constraintEqualToAnchor:container.centerYAnchor],
+            ]];
+            pill = container;
+            KyoTokHoldSpeedPillView = container;
+            KyoTokHoldSpeedPillLabel = lbl;
+        }
+
+        KyoTokHoldSpeedPillLabel.text = [NSString stringWithFormat:@"%.2g× ⏩", rate];
+        pill.hidden = NO;
+        [UIView animateWithDuration:0.12 animations:^{
+            pill.alpha = 1.0;
+        }];
+    });
+}
+
 + (KyoTokGlassPanel *)installedPanel {
     if (!KyoTokSharedOverlayWindow) return nil;
     UIView *root = KyoTokSharedOverlayWindow.rootViewController.view;
@@ -258,6 +403,9 @@ static NSUInteger KyoTokToastGeneration = 0;
                 }
             }
         });
+    }
+    if (KyoTokPendingLaunchMutePill && KyoTokIsLaunchMuteActive()) {
+        [self setLaunchMutePillVisible:YES];
     }
     os_log(OS_LOG_DEFAULT, "KyoTok panel installed");
 }
@@ -443,7 +591,11 @@ static NSUInteger KyoTokToastGeneration = 0;
           [changed isEqualToString:@"visual_streaks"] ||
           [changed isEqualToString:@"visual_streak_days"] ||
           [changed isEqualToString:@"visual_streak_mode"]) && [self.activeSectionID isEqualToString:@"privacy"]) ||
-        ([changed isEqualToString:@"playback_rate"] && [self.activeSectionID isEqualToString:@"player"])) {
+        (([changed isEqualToString:@"feed_filters"] ||
+          [changed isEqualToString:@"hide_slideshows"]) && [self.activeSectionID isEqualToString:@"feed"]) ||
+        (([changed isEqualToString:@"playback_rate"] ||
+          [changed isEqualToString:@"hold_speed_rate"] ||
+          [changed isEqualToString:@"hold_speed_enabled"]) && [self.activeSectionID isEqualToString:@"player"])) {
         [self rebuildContent];
     }
 }
@@ -870,6 +1022,99 @@ static NSUInteger KyoTokToastGeneration = 0;
     if ([self.activeSectionID isEqualToString:@"player"]) {
         [self rebuildContent];
     }
+}
+
+- (void)handleHoldSpeedChipTap:(UIButton *)sender {
+    NSArray<NSNumber *> *rates = @[ @1.5, @2.0, @2.5, @3.0 ];
+    if (sender.tag < 0 || sender.tag >= (NSInteger)rates.count) return;
+    double rate = rates[(NSUInteger)sender.tag].doubleValue;
+    if (![KyoTokSettings boolForKey:@"hold_speed_enabled"]) {
+        [KyoTokSettings setBool:YES forKey:@"hold_speed_enabled"];
+    }
+    [KyoTokSettings setHoldPlaybackRate:rate];
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic impactOccurred];
+    if ([self.activeSectionID isEqualToString:@"player"]) {
+        [self rebuildContent];
+    }
+}
+
+- (void)handleEditFeedStopWordsTap {
+    UIViewController *presenter = self.window.rootViewController;
+    while (presenter.presentedViewController && !presenter.presentedViewController.isBeingDismissed) {
+        presenter = presenter.presentedViewController;
+    }
+    if (!presenter || [presenter isKindOfClass:[UIAlertController class]]) return;
+
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:KyoTokL(@"Стоп-слова и хештеги", @"Stop-Words & Hashtags")
+                                            message:KyoTokL(@"Через запятую (без учёта регистра). Например: #реклама, кринж, casino",
+                                                            @"Comma-separated (case-insensitive). Example: #ad, crypto, giveaway")
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.text = [KyoTokSettings feedStopWords];
+        tf.placeholder = KyoTokL(@"#реклама, спонсор", @"#ad, sponsored");
+        tf.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Отмена", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Очистить", @"Clear") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+        [KyoTokSettings setFeedStopWords:@""];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Сохранить", @"Save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        NSString *val = alert.textFields.firstObject.text ?: @"";
+        if (val.length > 0 && ![KyoTokSettings boolForKey:@"feed_filters"]) {
+            [KyoTokSettings setBool:YES forKey:@"feed_filters"];
+        }
+        [KyoTokSettings setFeedStopWords:val];
+    }]];
+    [presenter presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)handleFeedMaxDurationChipTap:(UIButton *)sender {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    NSArray<NSNumber *> *presets = @[ @0, @15, @30, @60, @180 ];
+    if (sender.tag >= 0 && sender.tag < (NSInteger)presets.count) {
+        NSInteger sec = presets[(NSUInteger)sender.tag].integerValue;
+        if (sec > 0 && ![KyoTokSettings boolForKey:@"feed_filters"]) {
+            [KyoTokSettings setBool:YES forKey:@"feed_filters"];
+        }
+        [KyoTokSettings setFeedMaxDurationSec:sec];
+        return;
+    }
+    UIViewController *presenter = self.window.rootViewController;
+    while (presenter.presentedViewController && !presenter.presentedViewController.isBeingDismissed) {
+        presenter = presenter.presentedViewController;
+    }
+    if (!presenter || [presenter isKindOfClass:[UIAlertController class]]) return;
+
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:KyoTokL(@"Макс. длительность видео (сек)", @"Max Video Duration (sec)")
+                                            message:KyoTokL(@"0 = без ограничения (до 3600 сек)", @"0 = no limit (up to 3600 sec)")
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.keyboardType = UIKeyboardTypeNumberPad;
+        tf.text = [NSString stringWithFormat:@"%ld", (long)[KyoTokSettings feedMaxDurationSec]];
+        tf.placeholder = @"60";
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Отмена", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Применить", @"Apply") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        NSInteger val = MAX(0, MIN(3600, alert.textFields.firstObject.text.integerValue));
+        if (val > 0 && ![KyoTokSettings boolForKey:@"feed_filters"]) {
+            [KyoTokSettings setBool:YES forKey:@"feed_filters"];
+        }
+        [KyoTokSettings setFeedMaxDurationSec:val];
+    }]];
+    [presenter presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)handleHideSlideshowsChanged:(UISwitch *)sender {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    if (sender.isOn && ![KyoTokSettings boolForKey:@"feed_filters"]) {
+        [KyoTokSettings setBool:YES forKey:@"feed_filters"];
+    }
+    [KyoTokSettings setBool:sender.isOn forKey:@"hide_slideshows"];
 }
 
 - (void)openRegionPicker:(UIView *)sender {

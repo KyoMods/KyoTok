@@ -208,7 +208,10 @@
         [self addToggleCardWithItems:items];
     }
 
-    if ([sectionID isEqualToString:@"player"]) {
+    if ([sectionID isEqualToString:@"feed"]) {
+        [self addSpacer:KyoTokSpaceLG];
+        [self addFeedFiltersCard];
+    } else if ([sectionID isEqualToString:@"player"]) {
         [self addSpacer:KyoTokSpaceLG];
         [self addSpeedSelectorCard];
     } else if ([sectionID isEqualToString:@"privacy"]) {
@@ -871,8 +874,126 @@
     [cardStack addArrangedSubview:hdr];
 }
 
+- (void)addFeedFiltersCard {
+    BOOL enabled = [KyoTokSettings boolForKey:@"feed_filters"];
+    NSUInteger wordCount = [KyoTokSettings feedStopWordTokens].count;
+    NSInteger maxDur = [KyoTokSettings feedMaxDurationSec];
+    BOOL hideSlides = [KyoTokSettings boolForKey:@"hide_slideshows"];
+    UIColor *accent = KyoTokAccentColor();
+
+    KyoTokCardView *card = [[KyoTokCardView alloc] initWithFrame:CGRectZero];
+    UIStackView *outer = [[UIStackView alloc] initWithFrame:CGRectZero];
+    outer.axis = UILayoutConstraintAxisVertical;
+    outer.spacing = 0.0;
+    outer.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:outer];
+
+    NSString *wordsVal = wordCount > 0
+        ? [NSString stringWithFormat:@"%lu", (unsigned long)wordCount]
+        : KyoTokL(@"Пусто", @"Empty");
+    NSString *wordsSub = wordCount > 0
+        ? [KyoTokSettings feedStopWords]
+        : KyoTokL(@"Скрывать видео по словам и #хештегам", @"Skip videos matching words or #hashtags");
+    KyoTokNavRow *wordsRow = [[KyoTokNavRow alloc] initWithSymbol:@"text.magnifyingglass"
+                                                            title:KyoTokL(@"Стоп-слова и хештеги", @"Stop-Words & Hashtags")
+                                                         subtitle:wordsSub
+                                                            value:wordsVal
+                                                      valueActive:(enabled && wordCount > 0)
+                                                   trailingSymbol:@"pencil"
+                                                    showSeparator:YES];
+    [wordsRow addTarget:self action:@selector(handleEditFeedStopWordsTap) forControlEvents:UIControlEventTouchUpInside];
+    [outer addArrangedSubview:wordsRow];
+
+    // Max duration chips row
+    UIView *durWrap = [[UIView alloc] initWithFrame:CGRectZero];
+    UIStackView *durStack = [[UIStackView alloc] initWithFrame:CGRectZero];
+    durStack.axis = UILayoutConstraintAxisVertical;
+    durStack.spacing = 8.0;
+    durStack.translatesAutoresizingMaskIntoConstraints = NO;
+    [durWrap addSubview:durStack];
+
+    NSString *durLabel = maxDur > 0
+        ? [NSString stringWithFormat:KyoTokL(@"до %ld сек", @"≤ %ld sec"), (long)maxDur]
+        : KyoTokL(@"Без лимита", @"No limit");
+    [self addPickerCardHeaderWithTitle:KyoTokL(@"Макс. длительность", @"Max Duration")
+                            activeName:durLabel
+                           activeColor:(enabled && maxDur > 0 ? accent : KyoTokTextSecondary())
+                              toParent:durStack];
+
+    NSArray<NSNumber *> *durPresets = @[ @0, @15, @30, @60, @180 ];
+    NSArray<NSString *> *durTitles = @[ KyoTokL(@"Выкл", @"Off"), @"15s", @"30s", @"60s", @"3m" ];
+    UIStackView *durChips = [[UIStackView alloc] initWithFrame:CGRectZero];
+    durChips.axis = UILayoutConstraintAxisHorizontal;
+    durChips.spacing = 6.0;
+    durChips.distribution = UIStackViewDistributionFillEqually;
+    BOOL matchedPreset = NO;
+    for (NSUInteger i = 0; i < durPresets.count; i++) {
+        BOOL active = (maxDur == durPresets[i].integerValue);
+        if (active) matchedPreset = YES;
+        KyoTokSpringButton *btn = [KyoTokSpringButton buttonWithType:UIButtonTypeCustom];
+        btn.tag = (NSInteger)i;
+        btn.layer.cornerCurve = kCACornerCurveContinuous;
+        btn.layer.cornerRadius = 9.0;
+        btn.backgroundColor = active ? accent : [UIColor colorWithWhite:1.0 alpha:0.08];
+        [btn setTitle:durTitles[i] forState:UIControlStateNormal];
+        [btn setTitleColor:(active ? KyoTokInkOnAccent(accent) : KyoTokTextPrimary()) forState:UIControlStateNormal];
+        btn.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 weight:(active ? UIFontWeightSemibold : UIFontWeightMedium)];
+        [btn.heightAnchor constraintEqualToConstant:32.0].active = YES;
+        [btn addTarget:self action:@selector(handleFeedMaxDurationChipTap:) forControlEvents:UIControlEventTouchUpInside];
+        [durChips addArrangedSubview:btn];
+    }
+    KyoTokSpringButton *customDurBtn = [KyoTokSpringButton buttonWithType:UIButtonTypeCustom];
+    customDurBtn.tag = 99;
+    customDurBtn.layer.cornerCurve = kCACornerCurveContinuous;
+    customDurBtn.layer.cornerRadius = 9.0;
+    customDurBtn.backgroundColor = (!matchedPreset && maxDur > 0) ? accent : [UIColor colorWithWhite:1.0 alpha:0.08];
+    [customDurBtn setTitle:(!matchedPreset && maxDur > 0 ? [NSString stringWithFormat:@"%lds", (long)maxDur] : @"…")
+                  forState:UIControlStateNormal];
+    [customDurBtn setTitleColor:((!matchedPreset && maxDur > 0) ? KyoTokInkOnAccent(accent) : KyoTokTextPrimary())
+                       forState:UIControlStateNormal];
+    customDurBtn.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 weight:UIFontWeightSemibold];
+    [customDurBtn.heightAnchor constraintEqualToConstant:32.0].active = YES;
+    [customDurBtn addTarget:self action:@selector(handleFeedMaxDurationChipTap:) forControlEvents:UIControlEventTouchUpInside];
+    [durChips addArrangedSubview:customDurBtn];
+    [durStack addArrangedSubview:durChips];
+
+    UIView *durSep = [[UIView alloc] initWithFrame:CGRectZero];
+    durSep.backgroundColor = KyoTokHairlineColor();
+    durSep.translatesAutoresizingMaskIntoConstraints = NO;
+    [durWrap addSubview:durSep];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [durStack.topAnchor constraintEqualToAnchor:durWrap.topAnchor constant:12.0],
+        [durStack.leadingAnchor constraintEqualToAnchor:durWrap.leadingAnchor constant:KyoTokSpaceLG],
+        [durStack.trailingAnchor constraintEqualToAnchor:durWrap.trailingAnchor constant:-KyoTokSpaceLG],
+        [durStack.bottomAnchor constraintEqualToAnchor:durWrap.bottomAnchor constant:-12.0],
+        [durSep.leadingAnchor constraintEqualToAnchor:durWrap.leadingAnchor constant:KyoTokSpaceLG],
+        [durSep.trailingAnchor constraintEqualToAnchor:durWrap.trailingAnchor],
+        [durSep.bottomAnchor constraintEqualToAnchor:durWrap.bottomAnchor],
+        [durSep.heightAnchor constraintEqualToConstant:KyoTokHairline()],
+    ]];
+    [outer addArrangedSubview:durWrap];
+
+    UIView *slidesRow = [self buildInlineToggleRowWithTitle:KyoTokL(@"Пропускать слайдшоу", @"Hide Slideshows")
+                                                   subtitle:KyoTokL(@"Скрывать фото-карусели в ленте", @"Skip photo carousel posts in feed")
+                                                       isOn:hideSlides
+                                                     action:@selector(handleHideSlideshowsChanged:)
+                                              showSeparator:NO];
+    [outer addArrangedSubview:slidesRow];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [outer.topAnchor constraintEqualToAnchor:card.topAnchor],
+        [outer.leadingAnchor constraintEqualToAnchor:card.leadingAnchor],
+        [outer.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
+        [outer.bottomAnchor constraintEqualToAnchor:card.bottomAnchor],
+    ]];
+    [self.contentStack addArrangedSubview:card];
+}
+
 - (void)addSpeedSelectorCard {
     double saved = [KyoTokSettings savedPlaybackRate];
+    double holdRate = [KyoTokSettings holdPlaybackRate];
+    BOOL holdOn = [KyoTokSettings boolForKey:@"hold_speed_enabled"];
     UIColor *accent = KyoTokAccentColor();
 
     KyoTokCardView *card = [[KyoTokCardView alloc] initWithFrame:CGRectZero];
@@ -899,7 +1020,6 @@
         KyoTokSpringButton *btn = [KyoTokSpringButton buttonWithType:UIButtonTypeCustom];
         btn.tag = (NSInteger)i;
         btn.layer.cornerCurve = kCACornerCurveContinuous;
-        // Exact nested radius: 20 card - 12 padding = 8 -> slightly softer 10 fits pill feel.
         btn.layer.cornerRadius = 10.0;
         btn.backgroundColor = active ? accent : [UIColor colorWithWhite:1.0 alpha:0.08];
         [btn setTitle:titles[i] forState:UIControlStateNormal];
@@ -911,6 +1031,40 @@
         [chipRow addArrangedSubview:btn];
     }
     [outer addArrangedSubview:chipRow];
+
+    UIView *div = [[UIView alloc] initWithFrame:CGRectZero];
+    div.backgroundColor = KyoTokHairlineColor();
+    [div.heightAnchor constraintEqualToConstant:KyoTokHairline()].active = YES;
+    [outer addArrangedSubview:div];
+
+    [self addPickerCardHeaderWithTitle:KyoTokL(@"Скорость при удержании", @"Hold-Edge Speed")
+                            activeName:[NSString stringWithFormat:@"%.2g×", holdRate]
+                           activeColor:(holdOn ? accent : KyoTokTextSecondary())
+                              toParent:outer];
+
+    NSArray<NSNumber *> *holdRates = @[ @1.5, @2.0, @2.5, @3.0 ];
+    NSArray<NSString *> *holdTitles = @[ @"1.5×", @"2×", @"2.5×", @"3×" ];
+    UIStackView *holdRow = [[UIStackView alloc] initWithFrame:CGRectZero];
+    holdRow.axis = UILayoutConstraintAxisHorizontal;
+    holdRow.spacing = 8.0;
+    holdRow.distribution = UIStackViewDistributionFillEqually;
+
+    for (NSUInteger i = 0; i < holdRates.count; i++) {
+        BOOL active = fabs(holdRate - holdRates[i].doubleValue) < 0.05;
+        KyoTokSpringButton *btn = [KyoTokSpringButton buttonWithType:UIButtonTypeCustom];
+        btn.tag = (NSInteger)i;
+        btn.layer.cornerCurve = kCACornerCurveContinuous;
+        btn.layer.cornerRadius = 10.0;
+        btn.backgroundColor = active ? accent : [UIColor colorWithWhite:1.0 alpha:0.08];
+        [btn setTitle:holdTitles[i] forState:UIControlStateNormal];
+        [btn setTitleColor:(active ? KyoTokInkOnAccent(accent) : KyoTokTextPrimary()) forState:UIControlStateNormal];
+        btn.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.5
+                                                               weight:(active ? UIFontWeightSemibold : UIFontWeightMedium)];
+        [btn.heightAnchor constraintEqualToConstant:34.0].active = YES;
+        [btn addTarget:self action:@selector(handleHoldSpeedChipTap:) forControlEvents:UIControlEventTouchUpInside];
+        [holdRow addArrangedSubview:btn];
+    }
+    [outer addArrangedSubview:holdRow];
 
     [NSLayoutConstraint activateConstraints:@[
         [outer.topAnchor constraintEqualToAnchor:card.topAnchor constant:12.0],

@@ -48,6 +48,8 @@
 - (AWEUserModel *)currentLoginUser;
 @end
 
+@class AWEVideoModel, AWEMusicModel, AWEPhotoAlbumModel;
+
 @interface AWEAwemeModel : NSObject
 - (BOOL)isAds;
 - (BOOL)isAdsOrPseudoAds;
@@ -83,6 +85,30 @@
 - (BOOL)isStoryPublishFailed;
 - (BOOL)now_isPublishFailed;
 - (AWEAwemeStatisticsModel *)statistics;
+- (NSString *)descriptionString;
+- (NSArray *)challengeList;
+- (AWEVideoModel *)video;
+- (AWEMusicModel *)music;
+- (AWEMusicModel *)addedSoundMusicInfo;
+- (BOOL)isPhotoClip;
+- (AWEPhotoAlbumModel *)photoAlbum;
+- (NSArray *)images;
+- (NSArray *)i18nAnchors;
+- (id)productData;
+- (id)productInfo;
+- (id)ecPromotionDealInfo;
+- (id)ecContentSellingPoint;
+- (id)ecImageProductListMap;
+- (id)promoteTagInfo;
+- (id)boostTagInfo;
+- (id)surveyInfo;
+- (id)realSurveyInfo;
+- (id)onboardingSurvey;
+- (id)personalizedOnboardingSurvey;
+- (NSString *)surveyKey;
+- (BOOL)isCampaignShareCard;
+- (BOOL)isUserRecommendBigCard;
+- (id)revealStoryPromoCardInfo;
 @end
 
 @interface AWEAwesomeSplashManager : NSObject
@@ -154,6 +180,51 @@
 
 @interface AWEVideoModel : NSObject
 - (id)HDRBitrateModels;
+- (double)durationS;
+- (NSNumber *)duration;
+- (NSNumber *)realDuration;
+- (id)playURL;
+- (id)downloadURL;
+- (id)h264URL;
+@end
+
+@interface AWEPhotoAlbumPhoto : NSObject
+- (id)originPhotoURL;
+- (id)translatedOriginPhotoURL;
+- (id)thumbnailPhotoURL;
+@end
+
+@interface AWEPhotoAlbumModel : NSObject
+- (NSArray<AWEPhotoAlbumPhoto *> *)photos;
+- (NSInteger)currentIndex;
+@end
+
+@interface AWEImageInfo : NSObject
+- (id)large;
+- (id)thumb;
+@end
+
+@interface AWEI18nAnchorModel : NSObject
+- (BOOL)ec_isExpandProductAnchor;
+- (NSString *)mostRelevantProductId;
+- (NSInteger)type;
+- (NSString *)anchorName;
+- (NSString *)keyword;
+- (NSString *)schema;
+- (NSString *)url;
+- (NSString *)anchorDescription;
+@end
+
+@interface AWEMusicModel : NSObject
+- (NSString *)musicID;
+- (NSString *)musicName;
+- (NSString *)authorName;
+- (id)playURL;
+- (id)fullSongPlayURL;
+@end
+
+@interface AWEChallengeModel : NSObject
+- (NSString *)challengeName;
 @end
 
 @interface AWEHotListDataController : NSObject
@@ -215,6 +286,10 @@
 + (void)startOpenGLESActivity;
 - (double)playbackSpeed;
 - (void)setPlaybackSpeed:(double)speed;
+- (BOOL)muted;
+- (void)setMuted:(BOOL)muted;
+- (double)volume;
+- (void)setVolume:(double)volume;
 - (NSInteger)scaleMode;
 - (void)setScaleMode:(NSInteger)mode;
 - (BOOL)isEnableBackGroundPlay;
@@ -226,6 +301,7 @@
 @interface AWEVideoPlayerController : NSObject
 - (float)playbackRate;
 - (void)setPlaybackRate:(float)rate;
+- (void)setMuted:(BOOL)muted;
 - (NSInteger)scalingMode;
 - (void)setScalingMode:(NSInteger)mode;
 - (void)play;
@@ -241,6 +317,11 @@
 - (BOOL)play;
 - (BOOL)pause;
 - (void)pauseWithMethod:(NSUInteger)method;
+- (BOOL)muted;
+- (void)setMuted:(BOOL)muted;
+- (double)playbackRate;
+- (void)setPlaybackRate:(double)rate;
+- (void)changeToSpeed:(double)speed;
 - (NSInteger)scalingMode;
 - (void)setScalingMode:(NSInteger)mode;
 @end
@@ -265,6 +346,9 @@
 - (BOOL)isPlaying;
 - (void)play;
 - (void)pause;
+- (BOOL)isMuted;
+- (void)setMuted:(BOOL)muted;
+- (void)setVolume:(double)volume;
 - (NSInteger)playerViewScaleMode;
 - (void)setPlayerViewScaleMode:(NSInteger)mode;
 @end
@@ -274,6 +358,13 @@
 - (void)play;
 - (void)pause;
 - (void)pause:(BOOL)arg;
+- (BOOL)muted;
+- (void)setMuted:(BOOL)muted;
+- (void)vod_setMuted:(BOOL)muted;
+- (void)core_setMuted:(BOOL)muted;
+- (double)playbackSpeed;
+- (void)setPlaybackSpeed:(double)speed;
+- (void)setSpeed:(float)speed;
 - (NSInteger)scalingMode;
 - (void)setScalingMode:(NSInteger)mode;
 @end
@@ -281,6 +372,7 @@
 @interface IESOwnPlayerWrapper : NSObject
 - (void)play;
 - (void)pause;
+- (void)setMuted:(BOOL)muted;
 - (NSInteger)scalingMode;
 - (void)setScalingMode:(NSInteger)mode;
 @end
@@ -356,11 +448,49 @@
 @end
 
 @interface AWEAwemeBaseViewController : UIViewController
+- (AWEAwemeModel *)model;
 - (void)hideInteractionViews:(BOOL)hide;
 - (void)setPureMode:(BOOL)pureMode;
 - (void)setPureMode:(BOOL)pureMode animated:(BOOL)animated;
 - (void)playerWillLoopPlaying:(id)player;
 - (void)willResignActive;
+@end
+
+@interface TTKFeedInteractionLongPressSpeedUpManager : NSObject
+- (BOOL)isLongPressing;
+- (void)startFastPlayBack;
+- (void)startFastPlayBack:(BOOL)arg;
+- (void)stopFastPlayBack;
+- (void)stopFastPlayBack:(BOOL)arg;
+- (void)stopFastPlayBack:(BOOL)arg expectedPlaybackRate:(double)rate;
+@end
+
+@interface TTKPortraitLongPressSpeedUpPlugin : NSObject
+- (void)startLongPressSpeedup;
+- (void)endLongPressSpeedup;
+@end
+
+@interface TIKTOKFeedSurveyViewController : UIViewController
+@end
+
+@interface TTKFeedSurveyViewController : UIViewController
+@end
+
+@interface TTKFeedSurveyPopupSheetViewController : UIViewController
+@end
+
+@interface TTKPlayInteractionUpvoteManager : NSObject
+- (void)onUpvoteButtonClicked;
+- (id)upvoteDataController;
+@end
+
+@interface TTKLongPressLikeRepostManager : NSObject
+- (void)handleLongPressWithGestureRecognizer:(UIGestureRecognizer *)gesture model:(id)model;
+@end
+
+@interface AWEShareLinkModel : NSObject
+- (NSString *)textForCopy;
+- (void)setTextForCopy:(NSString *)text;
 @end
 
 @interface AWEFeedCellViewController : AWEAwemeBaseViewController
@@ -434,6 +564,50 @@
 @end
 
 @interface AWEPlayInteractionBottomElement : TTKFeedInteractionViewElement
+@end
+
+@interface AWEPlayInteractionAnchorElement : TTKFeedInteractionViewElement
+- (BOOL)shouldShowAnchorView;
+- (BOOL)shouldShowAnchorViewWithoutCondition;
+@end
+
+@interface TTKECPlayInteractionEcAddProductElement : TTKFeedInteractionViewElement
+- (UIView *)addProductButton;
+- (void)_showButtonWithAnimation;
+@end
+
+@interface TTKPlayInteractionProductTileElement : TTKFeedInteractionViewElement
+- (UIView *)productTileView;
+- (void)showProductTileWithAnimate:(BOOL)animate;
+- (void)addAdFeedProductTileIfNeeded;
+- (CGSize)feedProductTileViewSize;
+@end
+
+@interface AWEPlayInteractionPromotedTagElement : TTKFeedInteractionViewElement
+- (UIView *)promotedLabel;
+@end
+
+@interface TTKPlayInteractionAdRecommendTagsElement : TTKFeedInteractionViewElement
+- (UIView *)tagView;
+@end
+
+@interface AWEPlayInteractionCommercePlayableTagElement : TTKFeedInteractionViewElement
+@end
+
+@interface TTKFeedSurveyElement : TTKFeedInteractionViewElement
+- (UIView *)surveyContainerView;
+@end
+
+@interface TTKFeedSurveyBannerElement : TTKFeedInteractionViewElement
+@end
+
+@interface TTKFeedSurveyButtonElement : TTKFeedInteractionViewElement
+@end
+
+@interface TTKPlayInteractionUpvoteElement : TTKFeedInteractionViewElement
+- (BOOL)isOn;
+- (void)buttonClicked;
+- (id)upvoteDataController;
 @end
 
 @interface AWEFeedVideoButton : UIView
@@ -1180,6 +1354,7 @@
 FOUNDATION_EXTERN const CGFloat KyoTokOLEDBarAlpha;
 FOUNDATION_EXTERN const CGFloat KyoTokOLEDHUDAlpha;
 FOUNDATION_EXTERN BOOL KyoTokSettingOLEDAlpha;
+FOUNDATION_EXTERN BOOL KyoTokBypassRepostConfirm;
 
 FOUNDATION_EXTERN void KyoTokWeakAdd(NSHashTable *table, id obj);
 FOUNDATION_EXTERN NSArray *KyoTokWeakAll(NSHashTable *table);
@@ -1238,6 +1413,9 @@ FOUNDATION_EXTERN void KyoTokHandleAppDidEnterBackground(void);
 FOUNDATION_EXTERN void KyoTokHandleAppWillEnterForeground(void);
 FOUNDATION_EXTERN void KyoTokApplyLiveVideoEngineSettings(void);
 FOUNDATION_EXTERN void KyoTokApplyLivePlaybackRate(void);
+FOUNDATION_EXTERN BOOL KyoTokIsLaunchMuteActive(void);
+FOUNDATION_EXTERN void KyoTokDisarmLaunchMute(BOOL showToast);
+FOUNDATION_EXTERN void KyoTokInstallHoldSpeedGestureOnFeedVC(AWEAwemeBaseViewController *vc);
 
 FOUNDATION_EXTERN void KyoTokApplyRoundedCoverToCell(UICollectionViewCell *cell, BOOL rounded);
 FOUNDATION_EXTERN void KyoTokApplyLiveAvatarShapes(void);
@@ -1253,6 +1431,7 @@ FOUNDATION_EXTERN void KyoTokInitFeedHooks(void);
 FOUNDATION_EXTERN void KyoTokInitTabBarHooks(void);
 FOUNDATION_EXTERN void KyoTokInitPlayerHooks(void);
 FOUNDATION_EXTERN void KyoTokInitSocialHooks(void);
+FOUNDATION_EXTERN void KyoTokInitLinkCleanerHooks(void);
 FOUNDATION_EXTERN void KyoTokInitCommentHooks(void);
 FOUNDATION_EXTERN void KyoTokInitCameraHooks(void);
 FOUNDATION_EXTERN void KyoTokInitVisualHooks(void);

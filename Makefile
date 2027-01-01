@@ -37,6 +37,7 @@ KyoTok_FILES := \
 	src/Hooks/KyoTokNickGradientHooks.x \
 	src/Hooks/KyoTokStreakVisualHooks.x \
 	src/Hooks/KyoTokSocialHooks.x \
+	src/Hooks/KyoTokLinkCleanerHooks.x \
 	src/Hooks/KyoTokCommentHooks.x \
 	src/Hooks/KyoTokSystemHooks.x \
 	src/Hooks/KyoTokHooks.x

@@ -3,6 +3,7 @@
 const CGFloat KyoTokOLEDBarAlpha = 0.28;
 const CGFloat KyoTokOLEDHUDAlpha = 0.42;
 BOOL KyoTokSettingOLEDAlpha = NO;
+BOOL KyoTokBypassRepostConfirm = NO;
 static NSUInteger KyoTokRefreshGeneration = 0;
 
 void KyoTokWeakAdd(NSHashTable *table, id obj) {
@@ -432,12 +433,21 @@ void KyoTokHandleSettingChanged(NSString *changed) {
         }
     } else if ([changed isEqualToString:@"adblock"] ||
                [changed isEqualToString:@"hide_live"] ||
+               [changed isEqualToString:@"hide_shop_promo"] ||
+               [changed isEqualToString:@"feed_filters"] ||
+               [changed isEqualToString:@"hide_slideshows"] ||
                [changed isEqualToString:@"__reset__"]) {
         if ([changed isEqualToString:@"__reset__"]) {
             KyoTokApplyLivePlaybackRate();
             KyoTokApplyLiveVideoEngineSettings();
         }
         KyoTokScheduleFeedRefresh(YES, KyoTokL(@"Лента обновлена", @"Feed refreshed"));
+    } else if ([changed isEqualToString:@"mute_on_launch"]) {
+        if (![KyoTokSettings boolForKey:@"mute_on_launch"] && KyoTokIsLaunchMuteActive()) {
+            KyoTokDisarmLaunchMute(NO);
+        }
+    } else if ([changed isEqualToString:@"hold_speed_rate"]) {
+        [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokL(@"Скорость удержания: %.2g×", @"Hold speed: %.2g×"), [KyoTokSettings holdPlaybackRate]]];
     } else if ([changed isEqualToString:@"region_code"]) {
         KyoTokRegionOption *region = [KyoTokSettings activeRegionOverride];
         NSString *msg = region

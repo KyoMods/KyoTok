@@ -150,6 +150,18 @@ extern CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) CF_
 + (double)savedPlaybackRate;
 + (void)setSavedPlaybackRate:(double)rate;
 
+// Hold-to-speed gesture target rate (1.5 / 2.0 / 2.5 / 3.0).
++ (double)holdPlaybackRate;
++ (void)setHoldPlaybackRate:(double)rate;
+
+// Local feed filters (stop-words / hashtags, max duration in sec, hide slideshows).
++ (NSString *)feedStopWords;
++ (void)setFeedStopWords:(NSString *)rawWords;
++ (NSArray<NSString *> *)feedStopWordTokens;
++ (NSInteger)feedMaxDurationSec;
++ (void)setFeedMaxDurationSec:(NSInteger)seconds;
++ (NSString *)feedFiltersSummary;
+
 + (NSArray<KyoTokRegionOption *> *)allRegions;
 + (KyoTokRegionOption *)regionForCode:(NSString *)code;
 + (NSString *)selectedRegionCode;

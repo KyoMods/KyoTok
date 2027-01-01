@@ -6,6 +6,212 @@ static volatile BOOL KyoTokAppIsBackgrounding = NO;
 static volatile BOOL KyoTokWasPlayingBeforeBackground = NO;
 static volatile BOOL KyoTokLastKnownPlaying = NO;
 
+// Mute-on-launch state (disarmed on first hardware volume change or tap on unmute pill).
+static volatile BOOL KyoTokLaunchMuteActive = NO;
+static volatile BOOL KyoTokSettingUnmuteNow = NO;
+
+// Hold-speed gesture state (temporary boost while edge is held; respects remember_speed).
+static volatile BOOL KyoTokHoldSpeedActive = NO;
+static volatile BOOL KyoTokNativeLongPressSpeedActive = NO;
+static double KyoTokPreHoldPlaybackRate = 1.0;
+static const void *KyoTokHoldSpeedGestureKey = &KyoTokHoldSpeedGestureKey;
+static const void *KyoTokHoldSpeedDelegateKey = &KyoTokHoldSpeedDelegateKey;
+
+@interface KyoTokVolumeObserver : NSObject
+@property (nonatomic, assign) float initialVolume;
+@end
+
+@implementation KyoTokVolumeObserver
+
+- (void)observeValueForKeyPath:(NSString *)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id> *)change
+                       context:(void *)context {
+    if (![keyPath isEqualToString:@"outputVolume"]) return;
+    if (!KyoTokLaunchMuteActive) return;
+    NSNumber *newVal = change[NSKeyValueChangeNewKey];
+    if ([newVal isKindOfClass:[NSNumber class]] && fabsf(newVal.floatValue - self.initialVolume) > 0.005f) {
+        KyoTokDisarmLaunchMute(YES);
+    }
+}
+
+@end
+
+static KyoTokVolumeObserver *KyoTokSharedVolumeObserver = nil;
+
+BOOL KyoTokIsLaunchMuteActive(void) {
+    return KyoTokLaunchMuteActive;
+}
+
+static void KyoTokApplyMuteToAllPlayers(BOOL muted) {
+    KyoTokSettingUnmuteNow = !muted;
+    @try {
+        for (TTVideoEngine *engine in KyoTokWeakAll(KyoTokActiveVideoEngines())) {
+            if ([engine respondsToSelector:@selector(setMuted:)]) [engine setMuted:muted];
+        }
+        for (TTKMediaVideoPlayerController *vc in KyoTokWeakAll(KyoTokActiveMediaControllers())) {
+            if ([vc respondsToSelector:@selector(setMuted:)]) [vc setMuted:muted];
+        }
+        for (TTKMainPlayer *mp in KyoTokWeakAll(KyoTokActiveMainPlayers())) {
+            if ([mp respondsToSelector:@selector(setMuted:)]) [mp setMuted:muted];
+        }
+        for (TTKMainOwnPlayer *op in KyoTokWeakAll(KyoTokActiveMainOwnPlayers())) {
+            if ([op respondsToSelector:@selector(setMuted:)]) [op setMuted:muted];
+            if ([op respondsToSelector:@selector(vod_setMuted:)]) [op vod_setMuted:muted];
+            if ([op respondsToSelector:@selector(core_setMuted:)]) [op core_setMuted:muted];
+        }
+        for (IESOwnPlayerWrapper *wrap in KyoTokWeakAll(KyoTokActiveOwnWrappers())) {
+            if ([wrap respondsToSelector:@selector(setMuted:)]) [wrap setMuted:muted];
+        }
+    } @finally {
+        KyoTokSettingUnmuteNow = NO;
+    }
+}
+
+void KyoTokDisarmLaunchMute(BOOL showToast) {
+    if (!KyoTokLaunchMuteActive) return;
+    KyoTokLaunchMuteActive = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        KyoTokApplyMuteToAllPlayers(NO);
+        [KyoTokGlassPanel setLaunchMutePillVisible:NO];
+        if (showToast) {
+            [KyoTokGlassPanel showToast:KyoTokL(@"Звук включён", @"Audio unmuted")];
+        }
+    });
+}
+
+static double KyoTokCurrentActiveEngineSpeed(void) {
+    for (TTVideoEngine *engine in KyoTokWeakAll(KyoTokActiveVideoEngines())) {
+        if ([engine respondsToSelector:@selector(playbackSpeed)]) {
+            double r = [engine playbackSpeed];
+            if (r >= 0.5 && r <= 3.0) return r;
+        }
+    }
+    return 1.0;
+}
+
+static void KyoTokSetPlaybackRateOnAllPlayers(double rate) {
+    for (TTVideoEngine *engine in KyoTokWeakAll(KyoTokActiveVideoEngines())) {
+        if ([engine respondsToSelector:@selector(setPlaybackSpeed:)]) {
+            [engine setPlaybackSpeed:rate];
+        }
+    }
+    for (TTKMediaVideoPlayerController *vc in KyoTokWeakAll(KyoTokActiveMediaControllers())) {
+        if ([vc respondsToSelector:@selector(setPlaybackRate:)]) {
+            [vc setPlaybackRate:rate];
+        }
+    }
+    for (TTKMainOwnPlayer *op in KyoTokWeakAll(KyoTokActiveMainOwnPlayers())) {
+        if ([op respondsToSelector:@selector(setPlaybackSpeed:)]) {
+            [op setPlaybackSpeed:rate];
+        }
+    }
+}
+
+static void KyoTokApplyHoldSpeed(BOOL active) {
+    if (active) {
+        if (!KyoTokHoldSpeedActive) {
+            double baseline = [KyoTokSettings boolForKey:@"remember_speed"]
+                ? [KyoTokSettings savedPlaybackRate]
+                : KyoTokCurrentActiveEngineSpeed();
+            KyoTokPreHoldPlaybackRate = (baseline >= 0.5 && baseline <= 3.0) ? baseline : 1.0;
+        }
+        KyoTokHoldSpeedActive = YES;
+        double target = [KyoTokSettings holdPlaybackRate];
+        KyoTokSetPlaybackRateOnAllPlayers(target);
+        [KyoTokGlassPanel setHoldSpeedIndicatorRate:target visible:YES];
+    } else {
+        if (!KyoTokHoldSpeedActive) return;
+        KyoTokHoldSpeedActive = NO;
+        double restore = [KyoTokSettings boolForKey:@"remember_speed"]
+            ? [KyoTokSettings savedPlaybackRate]
+            : KyoTokPreHoldPlaybackRate;
+        if (restore < 0.5 || restore > 3.0) restore = 1.0;
+        KyoTokLastUserSpeedSelectTime = CACurrentMediaTime();
+        KyoTokSetPlaybackRateOnAllPlayers(restore);
+        [KyoTokGlassPanel setHoldSpeedIndicatorRate:0.0 visible:NO];
+    }
+}
+
+@interface KyoTokHoldSpeedGestureDelegate : NSObject <UIGestureRecognizerDelegate>
+@property (nonatomic, weak) UIView *hostView;
+@end
+
+@implementation KyoTokHoldSpeedGestureDelegate
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    if (![KyoTokSettings boolForKey:@"hold_speed_enabled"]) return NO;
+    if (KyoTokNativeLongPressSpeedActive) return NO;
+    UIView *host = self.hostView;
+    if (!host || !host.window) return NO;
+    CGSize sz = host.bounds.size;
+    if (sz.width < 120.0 || sz.height < 200.0) return NO;
+
+    CGPoint pt = [touch locationInView:host];
+    // Only outer 14% left/right edges, safely away from top bar & bottom captions/dock.
+    BOOL inSideEdge = (pt.x <= sz.width * 0.14) || (pt.x >= sz.width * 0.86);
+    BOOL inVerticalBand = (pt.y >= sz.height * 0.16) && (pt.y <= sz.height * 0.78);
+    if (!inSideEdge || !inVerticalBand) return NO;
+
+    // Never steal touches from buttons, right-rail icons, or the spinning music disc.
+    UIView *cur = touch.view;
+    for (int depth = 0; cur && depth < 6 && cur != host; depth++, cur = cur.superview) {
+        if ([cur isKindOfClass:[UIControl class]] ||
+            [cur isKindOfClass:%c(AWEFeedVideoButton)] ||
+            [cur isKindOfClass:objc_getClass("AWEPlayInteractionMusicView")]) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
+shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    if ([other isKindOfClass:[UIPanGestureRecognizer class]]) {
+        return YES;
+    }
+    return NO;
+}
+
+- (void)handleEdgeLongPress:(UILongPressGestureRecognizer *)gr {
+    if (![KyoTokSettings boolForKey:@"hold_speed_enabled"]) {
+        if (KyoTokHoldSpeedActive && !KyoTokNativeLongPressSpeedActive) {
+            KyoTokApplyHoldSpeed(NO);
+        }
+        return;
+    }
+    if (KyoTokNativeLongPressSpeedActive) return;
+
+    if (gr.state == UIGestureRecognizerStateBegan) {
+        UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+        [h impactOccurred];
+        KyoTokApplyHoldSpeed(YES);
+    } else if (gr.state == UIGestureRecognizerStateEnded ||
+               gr.state == UIGestureRecognizerStateCancelled ||
+               gr.state == UIGestureRecognizerStateFailed) {
+        KyoTokApplyHoldSpeed(NO);
+    }
+}
+
+@end
+
+void KyoTokInstallHoldSpeedGestureOnFeedVC(AWEAwemeBaseViewController *vc) {
+    if (!vc || !vc.isViewLoaded || !vc.view) return;
+    if (objc_getAssociatedObject(vc.view, KyoTokHoldSpeedGestureKey)) return;
+
+    KyoTokHoldSpeedGestureDelegate *del = [KyoTokHoldSpeedGestureDelegate new];
+    del.hostView = vc.view;
+    UILongPressGestureRecognizer *lp =
+        [[UILongPressGestureRecognizer alloc] initWithTarget:del action:@selector(handleEdgeLongPress:)];
+    lp.minimumPressDuration = 0.42;
+    lp.allowableMovement = 14.0;
+    lp.cancelsTouchesInView = NO;
+    lp.delegate = del;
+    [vc.view addGestureRecognizer:lp];
+    objc_setAssociatedObject(vc.view, KyoTokHoldSpeedDelegateKey, del, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(vc.view, KyoTokHoldSpeedGestureKey, lp, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 void KyoTokEnsureBackgroundAudioSession(void) {
     if (![KyoTokSettings boolForKey:@"background_play"]) return;
     AVAudioSession *session = [AVAudioSession sharedInstance];
@@ -328,6 +534,9 @@ void KyoTokApplyLivePlaybackRate(void) {
 }
 
 - (void)recordRate:(double)rate {
+    if (KyoTokHoldSpeedActive) {
+        return;
+    }
     if (rate >= 0.5 && rate <= 3.0) {
         KyoTokLastUserSpeedSelectTime = CACurrentMediaTime();
         [KyoTokSettings setSavedPlaybackRate:rate];
@@ -336,6 +545,10 @@ void KyoTokApplyLivePlaybackRate(void) {
 }
 
 - (void)changeSpeedwithContext:(id)ctx model:(id)model speed:(double)speed enterMethod:(id)method {
+    if (KyoTokHoldSpeedActive) {
+        %orig(ctx, model, [KyoTokSettings holdPlaybackRate], method);
+        return;
+    }
     if (speed >= 0.5 && speed <= 3.0) {
         KyoTokLastUserSpeedSelectTime = CACurrentMediaTime();
         [KyoTokSettings setSavedPlaybackRate:speed];
@@ -375,12 +588,17 @@ void KyoTokApplyLivePlaybackRate(void) {
 - (void)play {
     KyoTokLastKnownPlaying = YES;
     KyoTokWeakAdd(KyoTokActiveVideoEngines(), self);
+    if (KyoTokLaunchMuteActive && [self respondsToSelector:@selector(setMuted:)]) {
+        [self setMuted:YES];
+    }
     if ([KyoTokSettings boolForKey:@"background_play"] &&
         [self respondsToSelector:@selector(setIsEnableBackGroundPlay:)]) {
         [self setIsEnableBackGroundPlay:YES];
     }
     %orig;
-    if ([KyoTokSettings boolForKey:@"remember_speed"]) {
+    if (KyoTokHoldSpeedActive) {
+        [self setPlaybackSpeed:[KyoTokSettings holdPlaybackRate]];
+    } else if ([KyoTokSettings boolForKey:@"remember_speed"]) {
         double saved = [KyoTokSettings savedPlaybackRate];
         if (saved >= 0.5 && saved <= 3.0 && fabs(saved - 1.0) > 0.01) {
             [self setPlaybackSpeed:saved];
@@ -391,17 +609,30 @@ void KyoTokApplyLivePlaybackRate(void) {
 - (void)playVideo {
     KyoTokLastKnownPlaying = YES;
     KyoTokWeakAdd(KyoTokActiveVideoEngines(), self);
+    if (KyoTokLaunchMuteActive && [self respondsToSelector:@selector(setMuted:)]) {
+        [self setMuted:YES];
+    }
     if ([KyoTokSettings boolForKey:@"background_play"] &&
         [self respondsToSelector:@selector(setIsEnableBackGroundPlay:)]) {
         [self setIsEnableBackGroundPlay:YES];
     }
     %orig;
-    if ([KyoTokSettings boolForKey:@"remember_speed"]) {
+    if (KyoTokHoldSpeedActive) {
+        [self setPlaybackSpeed:[KyoTokSettings holdPlaybackRate]];
+    } else if ([KyoTokSettings boolForKey:@"remember_speed"]) {
         double saved = [KyoTokSettings savedPlaybackRate];
         if (saved >= 0.5 && saved <= 3.0 && fabs(saved - 1.0) > 0.01) {
             [self setPlaybackSpeed:saved];
         }
     }
+}
+
+- (void)setMuted:(BOOL)muted {
+    if (KyoTokLaunchMuteActive && !KyoTokSettingUnmuteNow && !muted) {
+        %orig(YES);
+        return;
+    }
+    %orig(muted);
 }
 
 - (BOOL)isEnableBackGroundPlay {
@@ -428,6 +659,10 @@ void KyoTokApplyLivePlaybackRate(void) {
 }
 
 - (void)setPlaybackSpeed:(double)speed {
+    if (KyoTokHoldSpeedActive) {
+        %orig([KyoTokSettings holdPlaybackRate]);
+        return;
+    }
     if ([KyoTokSettings boolForKey:@"remember_speed"]) {
         double saved = [KyoTokSettings savedPlaybackRate];
         BOOL recentExplicit = (CACurrentMediaTime() - KyoTokLastUserSpeedSelectTime) < 1.5;
@@ -472,13 +707,26 @@ void KyoTokApplyLivePlaybackRate(void) {
 %hook AWEVideoPlayerController
 
 - (void)play {
+    if (KyoTokLaunchMuteActive && [self respondsToSelector:@selector(setMuted:)]) {
+        [self setMuted:YES];
+    }
     %orig;
-    if ([KyoTokSettings boolForKey:@"remember_speed"]) {
+    if (KyoTokHoldSpeedActive) {
+        [self setPlaybackRate:(float)[KyoTokSettings holdPlaybackRate]];
+    } else if ([KyoTokSettings boolForKey:@"remember_speed"]) {
         double saved = [KyoTokSettings savedPlaybackRate];
         if (saved >= 0.5 && saved <= 3.0 && fabs(saved - 1.0) > 0.01) {
             [self setPlaybackRate:(float)saved];
         }
     }
+}
+
+- (void)setMuted:(BOOL)muted {
+    if (KyoTokLaunchMuteActive && !KyoTokSettingUnmuteNow && !muted) {
+        %orig(YES);
+        return;
+    }
+    %orig(muted);
 }
 
 - (void)setScalingMode:(NSInteger)mode {
@@ -490,6 +738,10 @@ void KyoTokApplyLivePlaybackRate(void) {
 }
 
 - (void)setPlaybackRate:(float)rate {
+    if (KyoTokHoldSpeedActive) {
+        %orig((float)[KyoTokSettings holdPlaybackRate]);
+        return;
+    }
     if ([KyoTokSettings boolForKey:@"remember_speed"]) {
         double saved = [KyoTokSettings savedPlaybackRate];
         BOOL recentExplicit = (CACurrentMediaTime() - KyoTokLastUserSpeedSelectTime) < 1.5;
@@ -528,7 +780,34 @@ void KyoTokApplyLivePlaybackRate(void) {
 - (BOOL)play {
     KyoTokLastKnownPlaying = YES;
     KyoTokWeakAdd(KyoTokActiveMediaControllers(), self);
+    if (KyoTokLaunchMuteActive && [self respondsToSelector:@selector(setMuted:)]) {
+        [self setMuted:YES];
+    }
     return %orig;
+}
+
+- (void)setMuted:(BOOL)muted {
+    if (KyoTokLaunchMuteActive && !KyoTokSettingUnmuteNow && !muted) {
+        %orig(YES);
+        return;
+    }
+    %orig(muted);
+}
+
+- (void)setPlaybackRate:(double)rate {
+    if (KyoTokHoldSpeedActive) {
+        %orig([KyoTokSettings holdPlaybackRate]);
+        return;
+    }
+    %orig(rate);
+}
+
+- (void)changeToSpeed:(double)speed {
+    if (KyoTokHoldSpeedActive) {
+        %orig([KyoTokSettings holdPlaybackRate]);
+        return;
+    }
+    %orig(speed);
 }
 
 - (BOOL)pause {
@@ -649,7 +928,18 @@ void KyoTokApplyLivePlaybackRate(void) {
 
 - (void)play {
     KyoTokWeakAdd(KyoTokActiveMainPlayers(), self);
+    if (KyoTokLaunchMuteActive && [self respondsToSelector:@selector(setMuted:)]) {
+        [self setMuted:YES];
+    }
     %orig;
+}
+
+- (void)setMuted:(BOOL)muted {
+    if (KyoTokLaunchMuteActive && !KyoTokSettingUnmuteNow && !muted) {
+        %orig(YES);
+        return;
+    }
+    %orig(muted);
 }
 
 - (void)pause {
@@ -681,7 +971,50 @@ void KyoTokApplyLivePlaybackRate(void) {
 - (void)play {
     KyoTokLastKnownPlaying = YES;
     KyoTokWeakAdd(KyoTokActiveMainOwnPlayers(), self);
+    if (KyoTokLaunchMuteActive && [self respondsToSelector:@selector(setMuted:)]) {
+        [self setMuted:YES];
+    }
     %orig;
+}
+
+- (void)setMuted:(BOOL)muted {
+    if (KyoTokLaunchMuteActive && !KyoTokSettingUnmuteNow && !muted) {
+        %orig(YES);
+        return;
+    }
+    %orig(muted);
+}
+
+- (void)vod_setMuted:(BOOL)muted {
+    if (KyoTokLaunchMuteActive && !KyoTokSettingUnmuteNow && !muted) {
+        %orig(YES);
+        return;
+    }
+    %orig(muted);
+}
+
+- (void)core_setMuted:(BOOL)muted {
+    if (KyoTokLaunchMuteActive && !KyoTokSettingUnmuteNow && !muted) {
+        %orig(YES);
+        return;
+    }
+    %orig(muted);
+}
+
+- (void)setPlaybackSpeed:(double)speed {
+    if (KyoTokHoldSpeedActive) {
+        %orig([KyoTokSettings holdPlaybackRate]);
+        return;
+    }
+    %orig(speed);
+}
+
+- (void)setSpeed:(float)speed {
+    if (KyoTokHoldSpeedActive) {
+        %orig((float)[KyoTokSettings holdPlaybackRate]);
+        return;
+    }
+    %orig(speed);
 }
 
 - (void)pause {
@@ -719,7 +1052,18 @@ void KyoTokApplyLivePlaybackRate(void) {
 
 - (void)play {
     KyoTokWeakAdd(KyoTokActiveOwnWrappers(), self);
+    if (KyoTokLaunchMuteActive && [self respondsToSelector:@selector(setMuted:)]) {
+        [self setMuted:YES];
+    }
     %orig;
+}
+
+- (void)setMuted:(BOOL)muted {
+    if (KyoTokLaunchMuteActive && !KyoTokSettingUnmuteNow && !muted) {
+        %orig(YES);
+        return;
+    }
+    %orig(muted);
 }
 
 - (void)pause {
@@ -1251,6 +1595,75 @@ void KyoTokApplyLivePlaybackRate(void) {
 
 %end
 
+%hook TTKFeedInteractionLongPressSpeedUpManager
+
+- (void)startFastPlayBack {
+    KyoTokNativeLongPressSpeedActive = YES;
+    %orig;
+    if ([KyoTokSettings boolForKey:@"hold_speed_enabled"]) {
+        KyoTokApplyHoldSpeed(YES);
+    }
+}
+
+- (void)startFastPlayBack:(BOOL)arg {
+    KyoTokNativeLongPressSpeedActive = YES;
+    %orig(arg);
+    if ([KyoTokSettings boolForKey:@"hold_speed_enabled"]) {
+        KyoTokApplyHoldSpeed(YES);
+    }
+}
+
+- (void)stopFastPlayBack {
+    KyoTokNativeLongPressSpeedActive = NO;
+    %orig;
+    if (KyoTokHoldSpeedActive) {
+        KyoTokApplyHoldSpeed(NO);
+    }
+}
+
+- (void)stopFastPlayBack:(BOOL)arg {
+    KyoTokNativeLongPressSpeedActive = NO;
+    %orig(arg);
+    if (KyoTokHoldSpeedActive) {
+        KyoTokApplyHoldSpeed(NO);
+    }
+}
+
+- (void)stopFastPlayBack:(BOOL)arg expectedPlaybackRate:(double)rate {
+    KyoTokNativeLongPressSpeedActive = NO;
+    if (KyoTokHoldSpeedActive) {
+        double restore = [KyoTokSettings boolForKey:@"remember_speed"]
+            ? [KyoTokSettings savedPlaybackRate]
+            : KyoTokPreHoldPlaybackRate;
+        %orig(arg, (restore >= 0.5 && restore <= 3.0) ? restore : rate);
+        KyoTokApplyHoldSpeed(NO);
+        return;
+    }
+    %orig(arg, rate);
+}
+
+%end
+
+%hook TTKPortraitLongPressSpeedUpPlugin
+
+- (void)startLongPressSpeedup {
+    KyoTokNativeLongPressSpeedActive = YES;
+    %orig;
+    if ([KyoTokSettings boolForKey:@"hold_speed_enabled"]) {
+        KyoTokApplyHoldSpeed(YES);
+    }
+}
+
+- (void)endLongPressSpeedup {
+    KyoTokNativeLongPressSpeedActive = NO;
+    %orig;
+    if (KyoTokHoldSpeedActive) {
+        KyoTokApplyHoldSpeed(NO);
+    }
+}
+
+%end
+
 %end
 
 
@@ -1258,4 +1671,25 @@ void KyoTokApplyLivePlaybackRate(void) {
 void KyoTokInitPlayerHooks(void) {
     %init(DownloadHooks);
     %init(PlayerHooks);
+
+    if ([KyoTokSettings boolForKey:@"mute_on_launch"]) {
+        KyoTokLaunchMuteActive = YES;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            AVAudioSession *session = [AVAudioSession sharedInstance];
+            if (!KyoTokSharedVolumeObserver) {
+                KyoTokSharedVolumeObserver = [KyoTokVolumeObserver new];
+                KyoTokSharedVolumeObserver.initialVolume = session.outputVolume;
+                [session addObserver:KyoTokSharedVolumeObserver
+                          forKeyPath:@"outputVolume"
+                             options:NSKeyValueObservingOptionNew
+                             context:NULL];
+            }
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                if (KyoTokLaunchMuteActive) {
+                    [KyoTokGlassPanel setLaunchMutePillVisible:YES];
+                }
+            });
+        });
+    }
 }

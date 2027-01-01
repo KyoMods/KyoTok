@@ -40,6 +40,10 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Скрывать промо в ленте и при старте": @"Hide sponsored posts and launch ads",
             @"Без эфиров": @"Hide Livestreams",
             @"Пропускать прямые трансляции": @"Skip live broadcasts in feed",
+            @"Без Shop и опросов": @"Hide Shop & Polls",
+            @"Скрывать корзины, промо и опросы в ленте": @"Hide shop carts, promo cards & surveys",
+            @"Фильтры ленты": @"Feed Filters",
+            @"Стоп-слова, лимит длины и пропуск слайдшоу": @"Stop-words, max duration & skip slideshows",
             @"Чистый экран": @"Clean Feed",
             @"Скрыть кнопки и подписи поверх видео": @"Hide overlay buttons and captions",
             @"Подтверждать лайк": @"Confirm Like",
@@ -56,6 +60,8 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Показывать свёрнутые комментарии": @"Keep downvoted comments expanded",
 
             // Repost items
+            @"Подтверждать репост": @"Confirm Repost",
+            @"Спрашивать перед ручным репостом видео": @"Ask before manually reposting a video",
             @"Стеклянные репосты": @"Glass Reposts",
             @"Нативный Liquid Glass на пузыре репостов": @"Native Liquid Glass on repost bubbles",
             @"Текст к репосту": @"Repost Notes",
@@ -86,12 +92,18 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Разрешить сохранение любых роликов": @"Allow saving restricted videos",
             @"Копирование текста": @"Copy Text",
             @"Удержание на описании или комментарии": @"Long-press captions or comments to copy",
+            @"Чистые ссылки": @"Clean Share Links",
+            @"Убирать трекинг-параметры при копировании": @"Strip tracking params from copied URLs",
 
             // Player items
             @"Автопрокрутка": @"Auto-Scroll",
             @"Следующий ролик после окончания": @"Advance to next video when finished",
             @"Запоминать скорость": @"Remember Speed",
             @"Сохранять 1.5× / 2× между видео": @"Keep 1.5× / 2× speed across videos",
+            @"Удержание для скорости": @"Hold for Speed",
+            @"Зажми край видео для 1.5×–3× скорости": @"Hold video edge for 1.5×–3× playback",
+            @"Тихий старт": @"Mute on Launch",
+            @"Запускать без звука до нажатия громкости": @"Start muted until you change volume or unmute",
             @"Фоновый режим": @"Background Audio",
             @"Продолжать звук при сворачивании": @"Keep audio playing in background",
             @"Заполнение экрана": @"Fill Screen",

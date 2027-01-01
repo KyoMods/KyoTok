@@ -221,6 +221,10 @@ FOUNDATION_EXTERN CGAffineTransform KyoTokAnchoredStartTransform(UIView *sourceV
 - (void)navigateToSectionID:(NSString *)sectionID animated:(BOOL)animated;
 - (void)handleSectionRowTap:(KyoTokNavRow *)sender;
 - (void)handleSpeedChipTap:(UIButton *)sender;
+- (void)handleHoldSpeedChipTap:(UIButton *)sender;
+- (void)handleEditFeedStopWordsTap;
+- (void)handleFeedMaxDurationChipTap:(UIButton *)sender;
+- (void)handleHideSlideshowsChanged:(UISwitch *)sender;
 - (void)openRegionPicker:(UIView *)sender;
 - (void)openStreakStickerPicker:(UIView *)sender;
 - (void)handleRenewStreaksNowTap;

@@ -10,6 +10,9 @@ const NSUInteger KyoTokMaxQuickSettings = 4;
 static NSString * const KyoTokQuickIDsDefaultsKey = @"KyoTok.quickSettingIDs";
 static NSString * const KyoTokValuesDefaultsKey = @"KyoTok.quickSettingValues";
 static NSString * const KyoTokSavedSpeedDefaultsKey = @"KyoTok.savedPlaybackRate";
+static NSString * const KyoTokHoldSpeedDefaultsKey = @"KyoTok.holdPlaybackRate";
+static NSString * const KyoTokFeedStopWordsDefaultsKey = @"KyoTok.feed.stopWords";
+static NSString * const KyoTokFeedMaxDurationDefaultsKey = @"KyoTok.feed.maxDurationSec";
 static NSString * const KyoTokRegionCodeDefaultsKey = @"KyoTok.regionCode";
 static NSString * const KyoTokAccentIDDefaultsKey = @"KyoTok.accentID";
 static NSString * const KyoTokPetIDDefaultsKey = @"KyoTok.petID";
@@ -434,6 +437,18 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                  subtitle:@"Пропускать прямые трансляции"
                                    symbol:@"video.slash"
                              defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"hide_shop_promo"
+                                sectionID:@"feed"
+                                    title:@"Без Shop и опросов"
+                                 subtitle:@"Скрывать корзины, промо и опросы в ленте"
+                                   symbol:@"cart.badge.minus"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"feed_filters"
+                                sectionID:@"feed"
+                                    title:@"Фильтры ленты"
+                                 subtitle:@"Стоп-слова, лимит длины и пропуск слайдшоу"
+                                   symbol:@"line.3.horizontal.decrease.circle"
+                             defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"clean_feed"
                                 sectionID:@"feed"
                                     title:@"Чистый экран"
@@ -478,6 +493,12 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                              defaultValue:NO],
 
             // Репосты (нативные фичи TikTok включены автоматически и скрыты из настроек)
+            [KyoTokSettingItem itemWithID:@"confirm_repost"
+                                sectionID:@"reposts"
+                                    title:@"Подтверждать репост"
+                                 subtitle:@"Спрашивать перед ручным репостом видео"
+                                   symbol:@"checkmark.shield"
+                             defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"auto_repost_own"
                                 sectionID:@"reposts"
                                     title:@"Авторепост своих видео"
@@ -522,6 +543,12 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                  subtitle:@"Удержание на описании или комментарии"
                                    symbol:@"doc.on.doc"
                              defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"clean_share_links"
+                                sectionID:@"download"
+                                    title:@"Чистые ссылки"
+                                 subtitle:@"Убирать трекинг-параметры при копировании"
+                                   symbol:@"link"
+                             defaultValue:NO],
 
             // Плеер и плавность
             [KyoTokSettingItem itemWithID:@"auto_scroll"
@@ -535,6 +562,18 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                     title:@"Запоминать скорость"
                                  subtitle:@"Сохранять 1.5× / 2× между видео"
                                    symbol:@"gauge.with.needle"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"hold_speed_enabled"
+                                sectionID:@"player"
+                                    title:@"Удержание для скорости"
+                                 subtitle:@"Зажми край видео для 1.5×–3× скорости"
+                                   symbol:@"forward.fill"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"mute_on_launch"
+                                sectionID:@"player"
+                                    title:@"Тихий старт"
+                                 subtitle:@"Запускать без звука до нажатия громкости"
+                                   symbol:@"speaker.slash"
                              defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"background_play"
                                 sectionID:@"player"
@@ -1783,6 +1822,127 @@ static void KyoTokPostTabGlassChange(NSString *key) {
     }
 }
 
+static double KyoTokCachedHoldSpeed = 0.0;
+static NSString *KyoTokCachedFeedStopWords = nil;
+static NSArray<NSString *> *KyoTokCachedFeedStopWordTokens = nil;
+static NSInteger KyoTokCachedFeedMaxDuration = -1;
+
++ (double)holdPlaybackRate {
+    @synchronized(self) {
+        if (KyoTokCachedHoldSpeed < 1.2) {
+            double stored = [NSUserDefaults.standardUserDefaults doubleForKey:KyoTokHoldSpeedDefaultsKey];
+            KyoTokCachedHoldSpeed = (stored >= 1.5 && stored <= 3.0) ? stored : 2.0;
+        }
+        return KyoTokCachedHoldSpeed;
+    }
+}
+
++ (void)setHoldPlaybackRate:(double)rate {
+    double clamped = (rate >= 1.5 && rate <= 3.0) ? rate : 2.0;
+    @synchronized(self) {
+        KyoTokCachedHoldSpeed = clamped;
+        [NSUserDefaults.standardUserDefaults setDouble:clamped forKey:KyoTokHoldSpeedDefaultsKey];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"hold_speed_rate" }];
+    });
+}
+
+static NSArray<NSString *> *KyoTokParseStopWordTokens(NSString *raw) {
+    if (![raw isKindOfClass:[NSString class]] || raw.length == 0) return @[];
+    NSCharacterSet *seps = [NSCharacterSet characterSetWithCharactersInString:@",;\n\r"];
+    NSArray<NSString *> *parts = [raw componentsSeparatedByCharactersInSet:seps];
+    NSMutableArray<NSString *> *tokens = [NSMutableArray array];
+    for (NSString *part in parts) {
+        NSString *t = [[part stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString];
+        if (t.length > 0 && ![tokens containsObject:t]) {
+            [tokens addObject:t];
+        }
+    }
+    return [tokens copy];
+}
+
++ (NSString *)feedStopWords {
+    @synchronized(self) {
+        if (!KyoTokCachedFeedStopWords) {
+            NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokFeedStopWordsDefaultsKey];
+            KyoTokCachedFeedStopWords = stored ? [stored copy] : @"";
+            KyoTokCachedFeedStopWordTokens = KyoTokParseStopWordTokens(KyoTokCachedFeedStopWords);
+        }
+        return KyoTokCachedFeedStopWords;
+    }
+}
+
++ (void)setFeedStopWords:(NSString *)rawWords {
+    NSString *normalized = [rawWords isKindOfClass:[NSString class]]
+        ? [rawWords stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+        : @"";
+    @synchronized(self) {
+        KyoTokCachedFeedStopWords = [normalized copy];
+        KyoTokCachedFeedStopWordTokens = KyoTokParseStopWordTokens(normalized);
+        if (normalized.length > 0) {
+            [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokFeedStopWordsDefaultsKey];
+        } else {
+            [NSUserDefaults.standardUserDefaults removeObjectForKey:KyoTokFeedStopWordsDefaultsKey];
+        }
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"feed_filters" }];
+    });
+}
+
++ (NSArray<NSString *> *)feedStopWordTokens {
+    @synchronized(self) {
+        if (!KyoTokCachedFeedStopWordTokens) {
+            [self feedStopWords];
+        }
+        return KyoTokCachedFeedStopWordTokens ?: @[];
+    }
+}
+
++ (NSInteger)feedMaxDurationSec {
+    @synchronized(self) {
+        if (KyoTokCachedFeedMaxDuration < 0) {
+            NSInteger stored = [NSUserDefaults.standardUserDefaults integerForKey:KyoTokFeedMaxDurationDefaultsKey];
+            KyoTokCachedFeedMaxDuration = MAX(0, MIN(3600, stored));
+        }
+        return KyoTokCachedFeedMaxDuration;
+    }
+}
+
++ (void)setFeedMaxDurationSec:(NSInteger)seconds {
+    NSInteger clamped = MAX(0, MIN(3600, seconds));
+    @synchronized(self) {
+        KyoTokCachedFeedMaxDuration = clamped;
+        [NSUserDefaults.standardUserDefaults setInteger:clamped forKey:KyoTokFeedMaxDurationDefaultsKey];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
+                                                          object:nil
+                                                        userInfo:@{ KyoTokChangedSettingKey: @"feed_filters" }];
+    });
+}
+
++ (NSString *)feedFiltersSummary {
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    NSUInteger words = [self feedStopWordTokens].count;
+    if (words > 0) {
+        [parts addObject:[NSString stringWithFormat:KyoTokL(@"%lu слов", @"%lu words"), (unsigned long)words]];
+    }
+    NSInteger maxDur = [self feedMaxDurationSec];
+    if (maxDur > 0) {
+        [parts addObject:[NSString stringWithFormat:@"≤%lds", (long)maxDur]];
+    }
+    if ([self boolForKey:@"hide_slideshows"]) {
+        [parts addObject:KyoTokL(@"без фото", @"no photos")];
+    }
+    return parts.count > 0 ? [parts componentsJoinedByString:@" · "] : KyoTokL(@"Не заданы", @"None");
+}
+
 + (NSArray<NSString *> *)quickSettingIDs {
     NSArray *stored = [NSUserDefaults.standardUserDefaults arrayForKey:KyoTokQuickIDsDefaultsKey];
     NSMutableArray<NSString *> *result = [NSMutableArray array];
@@ -1891,10 +2051,17 @@ static NSString *KyoTokCachedLanguageCode = nil;
         KyoTokCachedNickGradientScope = @"all";
         KyoTokCachedVisualStreakDays = 100;
         KyoTokCachedVisualStreakMode = @"all";
+        KyoTokCachedHoldSpeed = 2.0;
+        KyoTokCachedFeedStopWords = @"";
+        KyoTokCachedFeedStopWordTokens = @[];
+        KyoTokCachedFeedMaxDuration = 0;
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         [defaults removeObjectForKey:KyoTokValuesDefaultsKey];
         [defaults removeObjectForKey:KyoTokQuickIDsDefaultsKey];
         [defaults removeObjectForKey:KyoTokSavedSpeedDefaultsKey];
+        [defaults removeObjectForKey:KyoTokHoldSpeedDefaultsKey];
+        [defaults removeObjectForKey:KyoTokFeedStopWordsDefaultsKey];
+        [defaults removeObjectForKey:KyoTokFeedMaxDurationDefaultsKey];
         [defaults removeObjectForKey:KyoTokRegionCodeDefaultsKey];
         [defaults removeObjectForKey:KyoTokAccentIDDefaultsKey];
         [defaults removeObjectForKey:KyoTokPetIDDefaultsKey];
