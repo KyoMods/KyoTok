@@ -788,6 +788,10 @@ static void KyoTokApplyRestoredAppIcon(void) {
     [self.window.rootViewController presentViewController:alert animated:YES completion:nil];
 }
 
+- (void)handleSavedDMsTap {
+    KyoTokPresentSavedDMs(self.window.rootViewController);
+}
+
 - (void)refreshHomeSectionCounts {
     UIColor *accent = KyoTokAccentColor();
     UIColor *muted = KyoTokTextMuted();

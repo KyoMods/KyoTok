@@ -1010,6 +1010,7 @@
 - (long long)sender;
 - (id)content;
 - (BOOL)recalled;
+- (id)recallUID;
 @end
 
 @interface TIMCommandActorRecallMessage : NSObject
@@ -1474,6 +1475,7 @@ FOUNDATION_EXTERN void KyoTokInitAntiRevokeHooks(void);
 FOUNDATION_EXTERN void KyoTokInitLinkCleanerHooks(void);
 FOUNDATION_EXTERN void KyoTokClearAntiRevokeCache(void);
 FOUNDATION_EXTERN void KyoTokRefreshAntiRevokeBadges(void);
+FOUNDATION_EXTERN void KyoTokPresentSavedDMs(UIViewController *presenter);
 FOUNDATION_EXTERN void KyoTokInitCommentHooks(void);
 FOUNDATION_EXTERN void KyoTokInitCameraHooks(void);
 FOUNDATION_EXTERN void KyoTokInitVisualHooks(void);

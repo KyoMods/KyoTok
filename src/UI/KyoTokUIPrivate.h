@@ -240,6 +240,7 @@ FOUNDATION_EXTERN CGAffineTransform KyoTokAnchoredStartTransform(UIView *sourceV
 - (void)handleCustomNickGradientTap;
 - (void)handleLocalAudioTap:(UIControl *)sender;
 - (void)handleClearSavedDMsTap;
+- (void)handleSavedDMsTap;
 @property (nonatomic, weak) KyoTokNavRow *screenTimeRow;
 - (void)handleScreenTimeLimitTap;
 - (void)handleSettingsExportTap:(UIControl *)sender;

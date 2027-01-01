@@ -6,6 +6,7 @@ FOUNDATION_EXTERN void KyoTokPickFile(UIViewController *presenter, NSArray<UTTyp
                                     void (^completion)(NSURL *url));
 FOUNDATION_EXTERN void KyoTokAnchorPopover(UIPopoverPresentationController *popover,
                                          UIViewController *presenter, UIView *source);
+FOUNDATION_EXTERN void KyoTokAfterModalDismisses(UIViewController *modal, dispatch_block_t completion);
 
 @interface KyoTokGlassPanel : UIView
 + (void)install;

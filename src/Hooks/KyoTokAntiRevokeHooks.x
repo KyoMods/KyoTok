@@ -13,6 +13,7 @@ static const void *KyoTokDeletedBadgeKey = &KyoTokDeletedBadgeKey;
 - (void)rememberText:(NSString *)text key:(NSString *)key;
 - (BOOL)markDeleted:(NSString *)key;
 - (NSString *)deletedText:(NSString *)key;
+- (NSArray<NSDictionary *> *)deletedMessagesForAccount:(NSString *)account;
 - (void)clear;
 @end
 
@@ -109,6 +110,21 @@ static const void *KyoTokDeletedBadgeKey = &KyoTokDeletedBadgeKey;
         NSDictionary *entry = self.entries[key];
         return [entry[@"deleted"] boolValue] ? entry[@"text"] : nil;
     }
+}
+
+- (NSArray<NSDictionary *> *)deletedMessagesForAccount:(NSString *)account {
+    if (!account.length) return @[];
+    NSString *prefix = [account stringByAppendingString:@":"];
+    NSMutableArray *result = [NSMutableArray array];
+    @synchronized(self) {
+        [self.entries enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSDictionary *entry, __unused BOOL *stop) {
+            if ([key hasPrefix:prefix] && [entry[@"deleted"] boolValue]) [result addObject:entry];
+        }];
+    }
+    [result sortUsingComparator:^NSComparisonResult(NSDictionary *first, NSDictionary *second) {
+        return [second[@"updated"] compare:first[@"updated"]];
+    }];
+    return [result copy];
 }
 
 - (void)clear {
@@ -209,6 +225,63 @@ void KyoTokClearAntiRevokeCache(void) {
     KyoTokRefreshAntiRevokeBadges();
 }
 
+@interface KyoTokSavedDMViewController : UITableViewController
+@property (nonatomic, copy) NSArray<NSDictionary *> *messages;
+@property (nonatomic, strong) NSDateFormatter *dateFormatter;
+@end
+
+@implementation KyoTokSavedDMViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = KyoTokTr(@"Сохранённые ЛС");
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
+                                                                                           target:self action:@selector(closeArchive)];
+    [self.tableView registerClass:UITableViewCell.class forCellReuseIdentifier:@"SavedDM"];
+    self.tableView.allowsSelection = NO;
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.dateFormatter = [NSDateFormatter new];
+    self.dateFormatter.locale = [[NSLocale alloc] initWithLocaleIdentifier:[KyoTokSettings languageCode]];
+    self.dateFormatter.dateStyle = NSDateFormatterMediumStyle;
+    self.dateFormatter.timeStyle = NSDateFormatterShortStyle;
+}
+
+- (void)closeArchive {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)self.messages.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"SavedDM" forIndexPath:indexPath];
+    NSDictionary *message = self.messages[(NSUInteger)indexPath.row];
+    UIListContentConfiguration *content = [cell defaultContentConfiguration];
+    content.text = message[@"text"];
+    content.textProperties.numberOfLines = 0;
+    content.secondaryText = [NSString stringWithFormat:@"%@ · %@", KyoTokTr(@"удалено"),
+                             [self.dateFormatter stringFromDate:message[@"updated"]]];
+    content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
+    cell.contentConfiguration = content;
+    return cell;
+}
+
+@end
+
+void KyoTokPresentSavedDMs(UIViewController *presenter) {
+    if (!presenter || presenter.presentedViewController) return;
+    NSArray *messages = [[KyoTokDMCache shared] deletedMessagesForAccount:KyoTokDMAccount()];
+    if (!messages.count) {
+        [KyoTokGlassPanel showToast:KyoTokTr(@"Сохранённых удалённых сообщений пока нет")];
+        return;
+    }
+    KyoTokSavedDMViewController *archive = [[KyoTokSavedDMViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    archive.messages = messages;
+    UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:archive];
+    [presenter presentViewController:navigation animated:YES completion:nil];
+}
+
 %group AntiRevokeHooks
 
 %hook TIMOMessage
@@ -221,6 +294,21 @@ void KyoTokClearAntiRevokeCache(void) {
 - (void)onMessagesUpdated:(id)messages belongingConversationMap:(id)map reason:(id)reason {
     KyoTokRememberIncomingMessages(messages);
     %orig(messages, map, reason);
+}
+
+- (void)onMessagesDeleted:(id)messages belongingConversationMap:(id)map {
+    if ([KyoTokSettings boolForKey:@"anti_revoke_dm"] && [messages isKindOfClass:NSArray.class]) {
+        NSString *account = KyoTokDMAccount();
+        BOOL changed = NO;
+        for (TIMOMessage *message in messages) {
+            if (![message isKindOfClass:%c(TIMOMessage)] || ![message recalled]) continue;
+            NSString *actor = KyoTokDecimalID([message recallUID]);
+            if (!actor.length || [actor isEqualToString:account]) continue;
+            if ([[KyoTokDMCache shared] markDeleted:KyoTokDMKey(account, [message serverMessageID])]) changed = YES;
+        }
+        if (changed) KyoTokRefreshAntiRevokeBadges();
+    }
+    %orig(messages, map);
 }
 
 %end

@@ -229,11 +229,15 @@
         [self addSpacer:KyoTokSpaceMD];
         [self addPrivacyActionsCard];
         [self addSpacer:KyoTokSpaceMD];
+        KyoTokNavRow *archive = [[KyoTokNavRow alloc] initWithSymbol:@"archivebox"
+                                                             title:KyoTokTr(@"Сохранённые ЛС") subtitle:nil
+                                                             value:nil valueActive:NO trailingSymbol:@"chevron.right" showSeparator:YES];
+        [archive addTarget:self action:@selector(handleSavedDMsTap) forControlEvents:UIControlEventTouchUpInside];
         KyoTokNavRow *clear = [[KyoTokNavRow alloc] initWithSymbol:@"trash"
                                                            title:KyoTokTr(@"Очистить копии ЛС") subtitle:nil
                                                            value:nil valueActive:NO trailingSymbol:@"chevron.right" showSeparator:NO];
         [clear addTarget:self action:@selector(handleClearSavedDMsTap) forControlEvents:UIControlEventTouchUpInside];
-        [self.contentStack addArrangedSubview:[self buildGroupCardWithViews:@[ clear ]]];
+        [self.contentStack addArrangedSubview:[self buildGroupCardWithViews:@[ archive, clear ]]];
     } else if ([sectionID isEqualToString:@"appearance"]) {
         [self addSpacer:KyoTokSpaceMD];
         [self addTabGlassEntryCard];

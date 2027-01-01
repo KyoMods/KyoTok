@@ -123,7 +123,8 @@ static void KyoTokDownloadPhoto(NSArray<NSURL *> *urls, NSUInteger candidate, NS
             if (image) {
                 CFStringRef identifier = CGImageSourceGetType(image);
                 UTType *type = identifier ? [UTType typeWithIdentifier:(__bridge NSString *)identifier] : nil;
-                NSString *extension = [type conformsToType:UTTypeImage] && CGImageSourceGetCount(image) > 0
+                NSString *extension = [type conformsToType:UTTypeImage] && CGImageSourceGetStatus(image) == kCGImageStatusComplete &&
+                                      CGImageSourceGetCount(image) > 0
                     ? type.preferredFilenameExtension : nil;
                 CFRelease(image);
                 if (extension.length) {
@@ -142,6 +143,25 @@ static void KyoTokDownloadPhoto(NSArray<NSURL *> *urls, NSUInteger candidate, NS
     [task resume];
 }
 
+static NSURL *KyoTokPhotoLibraryFile(NSURL *file, NSURL *directory) {
+    UTType *type = [UTType typeWithFilenameExtension:file.pathExtension];
+    if ([type conformsToType:UTTypeJPEG] || [type conformsToType:UTTypePNG] ||
+        [type conformsToType:UTTypeHEIC] || [type conformsToType:UTTypeGIF]) return file;
+    NSURL *png = [directory URLByAppendingPathComponent:@"Photo.png"];
+    CGImageSourceRef input = CGImageSourceCreateWithURL((__bridge CFURLRef)file, NULL);
+    if (!input) return nil;
+    CGImageDestinationRef output = CGImageDestinationCreateWithURL((__bridge CFURLRef)png,
+                                                                      (__bridge CFStringRef)UTTypePNG.identifier, 1, NULL);
+    BOOL converted = NO;
+    if (output) {
+        CGImageDestinationAddImageFromSource(output, input, 0, NULL);
+        converted = CGImageDestinationFinalize(output);
+        CFRelease(output);
+    }
+    CFRelease(input);
+    return converted ? png : nil;
+}
+
 static void KyoTokSaveCarouselPhoto(NSArray<NSURL *> *urls, NSUInteger slide, BOOL toPhotos, UIView *source) {
     [KyoTokGlassPanel showToast:KyoTokTr(@"Скачивание фото…")];
     NSURL *directory = KyoTokMakeMediaDirectory();
@@ -150,11 +170,23 @@ static void KyoTokSaveCarouselPhoto(NSArray<NSURL *> *urls, NSUInteger slide, BO
             KyoTokFinishMediaExport(file, directory, nil, source);
             return;
         }
-        [PHPhotoLibrary.sharedPhotoLibrary performChanges:^{
-            [PHAssetCreationRequest.creationRequestForAsset addResourceWithType:PHAssetResourceTypePhoto fileURL:file options:nil];
-        } completionHandler:^(BOOL success, __unused NSError *error) {
+        NSURL *photo = KyoTokPhotoLibraryFile(file, directory);
+        void (^finish)(BOOL) = ^(BOOL success) {
             [NSFileManager.defaultManager removeItemAtURL:directory error:NULL];
             [KyoTokGlassPanel showToast:KyoTokTr(success ? @"Фото сохранено" : @"Не удалось сохранить фото")];
+        };
+        if (!photo) {
+            finish(NO);
+            return;
+        }
+        [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelAddOnly handler:^(PHAuthorizationStatus status) {
+            if (status != PHAuthorizationStatusAuthorized && status != PHAuthorizationStatusLimited) {
+                finish(NO);
+                return;
+            }
+            [PHPhotoLibrary.sharedPhotoLibrary performChanges:^{
+                [PHAssetCreationRequest.creationRequestForAsset addResourceWithType:PHAssetResourceTypePhoto fileURL:photo options:nil];
+            } completionHandler:^(BOOL success, __unused NSError *error) { finish(success); }];
         }];
     });
 }
@@ -164,13 +196,14 @@ static void KyoTokChoosePhotoDestination(NSArray<NSURL *> *urls, NSUInteger slid
         UIViewController *presenter = KyoTokTopHostViewController();
         UIAlertController *sheet = [UIAlertController alertControllerWithTitle:KyoTokTr(@"Сохранить фото")
                                                                          message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+        __weak UIAlertController *weakSheet = sheet;
         [sheet addAction:[UIAlertAction actionWithTitle:KyoTokTr(@"Поделиться или сохранить в Файлы")
                                                 style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
-            KyoTokSaveCarouselPhoto(urls, slide, NO, source);
+            KyoTokAfterModalDismisses(weakSheet, ^{ KyoTokSaveCarouselPhoto(urls, slide, NO, source); });
         }]];
         [sheet addAction:[UIAlertAction actionWithTitle:KyoTokTr(@"Сохранить в Фото")
                                                 style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
-            KyoTokSaveCarouselPhoto(urls, slide, YES, source);
+            KyoTokAfterModalDismisses(weakSheet, ^{ KyoTokSaveCarouselPhoto(urls, slide, YES, source); });
         }]];
         [sheet addAction:[UIAlertAction actionWithTitle:KyoTokTr(@"Отмена") style:UIAlertActionStyleCancel handler:nil]];
         KyoTokAnchorPopover(sheet.popoverPresentationController, presenter, source);
@@ -186,16 +219,18 @@ void KyoTokPresentMediaExportMenuForAweme(AWEAwemeModel *aweme, UIView *source) 
     NSInteger current = [album respondsToSelector:@selector(currentIndex)] ? [album currentIndex] : -1;
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:KyoTokTr(@"Экспорт медиа")
                                                                      message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak UIAlertController *weakSheet = sheet;
+    __weak UIViewController *weakPresenter = presenter;
     [sheet addAction:[UIAlertAction actionWithTitle:KyoTokTr(@"Экспорт звука из Файлов")
                                             style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
-        dispatch_async(dispatch_get_main_queue(), ^{ KyoTokPresentLocalAudioPicker(presenter, source); });
+        KyoTokAfterModalDismisses(weakSheet, ^{ KyoTokPresentLocalAudioPicker(weakPresenter, source); });
     }]];
     [groups enumerateObjectsUsingBlock:^(NSArray<NSURL *> *urls, NSUInteger slide, __unused BOOL *stop) {
         if (!urls.count) return;
         NSString *format = KyoTokTr(slide == (NSUInteger)current ? @"Фото %lu (текущее)" : @"Фото %lu");
         [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:format, (unsigned long)(slide + 1)]
                                                 style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
-            KyoTokChoosePhotoDestination(urls, slide, source);
+            KyoTokAfterModalDismisses(weakSheet, ^{ KyoTokChoosePhotoDestination(urls, slide, source); });
         }]];
     }];
     [sheet addAction:[UIAlertAction actionWithTitle:KyoTokTr(@"Отмена") style:UIAlertActionStyleCancel handler:nil]];

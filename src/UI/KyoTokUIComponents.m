@@ -1,6 +1,21 @@
 #import "KyoTokUIPrivate.h"
 #import <objc/runtime.h>
 
+static void KyoTokWaitForModalDismissal(UIViewController *modal, NSUInteger attempts, dispatch_block_t completion) {
+    if (!modal.presentingViewController && !modal.viewIfLoaded.window) {
+        completion();
+        return;
+    }
+    if (attempts == 0) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 20), dispatch_get_main_queue(), ^{
+        KyoTokWaitForModalDismissal(modal, attempts - 1, completion);
+    });
+}
+
+void KyoTokAfterModalDismisses(UIViewController *modal, dispatch_block_t completion) {
+    KyoTokWaitForModalDismissal(modal, 30, completion);
+}
+
 @interface KyoTokFilePickerDelegate : NSObject <UIDocumentPickerDelegate>
 @property (nonatomic, copy) void (^completion)(NSURL *url);
 @end
@@ -10,13 +25,8 @@
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *url = urls.firstObject;
     if (!url) return;
-    id<UIViewControllerTransitionCoordinator> transition = controller.transitionCoordinator;
     void (^completion)(NSURL *) = self.completion;
-    if (![transition animateAlongsideTransition:nil completion:^(__unused id<UIViewControllerTransitionCoordinatorContext> context) {
-        completion(url);
-    }]) {
-        dispatch_async(dispatch_get_main_queue(), ^{ completion(url); });
-    }
+    KyoTokAfterModalDismisses(controller, ^{ completion(url); });
 }
 
 @end

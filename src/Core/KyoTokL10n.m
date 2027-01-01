@@ -142,6 +142,8 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Анти-удаление ЛС": @"Anti-Revoke DMs",
             @"Хранить полученные текстовые сообщения с меткой об отзыве": @"Keep incoming text messages and mark them when recalled",
             @"удалено": @"deleted",
+            @"Сохранённые ЛС": @"Saved DMs",
+            @"Сохранённых удалённых сообщений пока нет": @"No recalled messages saved yet",
             @"Очистить копии ЛС": @"Clear Saved DMs",
             @"Удалить сохранённые копии сообщений с этого устройства?": @"Delete saved message copies from this device?",
             @"Копии ЛС очищены": @"Saved DMs cleared",
