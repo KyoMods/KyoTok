@@ -932,7 +932,8 @@
                               toParent:durStack];
 
     NSArray<NSNumber *> *durPresets = @[ @0, @15, @30, @60, @180 ];
-    NSArray<NSString *> *durTitles = @[ KyoTokL(@"Выкл", @"Off"), @"15s", @"30s", @"60s", @"3m" ];
+    NSArray<NSString *> *durTitles = @[ KyoTokL(@"Выкл", @"Off"), KyoTokL(@"15 с", @"15s"),
+        KyoTokL(@"30 с", @"30s"), KyoTokL(@"60 с", @"60s"), KyoTokL(@"3 мин", @"3m") ];
     UIStackView *durChips = [[UIStackView alloc] initWithFrame:CGRectZero];
     durChips.axis = UILayoutConstraintAxisHorizontal;
     durChips.spacing = 6.0;
@@ -958,7 +959,7 @@
     customDurBtn.layer.cornerCurve = kCACornerCurveContinuous;
     customDurBtn.layer.cornerRadius = 9.0;
     customDurBtn.backgroundColor = (!matchedPreset && maxDur > 0) ? accent : [UIColor colorWithWhite:1.0 alpha:0.08];
-    [customDurBtn setTitle:(!matchedPreset && maxDur > 0 ? [NSString stringWithFormat:@"%lds", (long)maxDur] : @"…")
+    [customDurBtn setTitle:(!matchedPreset && maxDur > 0 ? [NSString stringWithFormat:KyoTokL(@"%ld с", @"%lds"), (long)maxDur] : @"…")
                   forState:UIControlStateNormal];
     [customDurBtn setTitleColor:((!matchedPreset && maxDur > 0) ? KyoTokInkOnAccent(accent) : KyoTokTextPrimary())
                        forState:UIControlStateNormal];
@@ -1932,9 +1933,10 @@ static NSString *KyoTokPreviewDisplayName(void) {
     outer.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:outer];
 
-    NSInteger langIdx = [KyoTokSettings isRussianLanguage] ? 1 : 0;
+    NSString *language = [KyoTokSettings languageOverride];
+    NSInteger langIdx = language ? ([language isEqualToString:@"ru"] ? 2 : 1) : 0;
     [outer addArrangedSubview:[self buildChipSelectorWithTitle:KyoTokL(@"Язык интерфейса", @"Interface Language")
-                                                        labels:@[ @"🇺🇸 English", @"🇷🇺 Русский" ]
+                                                        labels:@[ KyoTokL(@"Авто", @"Auto"), @"English", @"Русский" ]
                                                  selectedIndex:langIdx
                                                         action:@selector(handleLanguageSegmentTap:)]];
 

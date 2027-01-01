@@ -1,6 +1,30 @@
 #import "KyoTokL10n.h"
 #import "KyoTokSettings.h"
 
+@interface AWELanguageManager : NSObject
++ (instancetype)sharedInstance;
+- (NSString *)currentLanguage;
+@end
+
+NSString *KyoTokSupportedLanguageCode(NSString *identifier) {
+    if (![identifier isKindOfClass:NSString.class]) return nil;
+    NSString *code = [[identifier stringByReplacingOccurrencesOfString:@"_" withString:@"-"]
+        componentsSeparatedByString:@"-"].firstObject.lowercaseString;
+    if ([code isEqualToString:@"ru"] || [code isEqualToString:@"en"]) return code;
+    return nil;
+}
+
+NSString *KyoTokDetectedLanguageCode(void) {
+    Class managerClass = NSClassFromString(@"AWELanguageManager");
+    AWELanguageManager *manager = [managerClass respondsToSelector:@selector(sharedInstance)] ? [managerClass sharedInstance] : nil;
+    NSString *app = [manager respondsToSelector:@selector(currentLanguage)] ? [manager currentLanguage] : nil;
+    for (NSString *identifier in @[ app ?: @"", NSBundle.mainBundle.preferredLocalizations.firstObject ?: @"",
+                                   NSLocale.preferredLanguages.firstObject ?: @"" ]) {
+        if ([KyoTokSupportedLanguageCode(identifier) isEqualToString:@"ru"]) return @"ru";
+    }
+    return @"en";
+}
+
 NSString *KyoTokL(NSString *ru, NSString *en) {
     if ([KyoTokSettings isRussianLanguage]) {
         return ru ?: en ?: @"";
@@ -29,18 +53,18 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Баннер, эффекты, питомец, иконки и док": @"Banner, effects, pet, icons & dock",
             @"Система": @"System",
             @"Язык, запросы оценок и сброс": @"Language, review prompts & reset",
-            @"Запросы оценок и сброс": @"Language, review prompts & reset",
+            @"Запросы оценок и сброс": @"Review prompts & reset",
             @"Экспериментально": @"Experimental",
             @"Стеклянный редизайн и опции TikTok": @"Glass redesign & TikTok options",
             @"Стеклянный редизайн и опции TikTok 48.3": @"Glass redesign & TikTok options",
-            @"Внутренние переключатели TikTok 48.2": @"Internal TikTok 48.3 switches",
+            @"Внутренние переключатели TikTok 48.3": @"Internal TikTok 48.3 switches",
 
             // Feed items
             @"Без рекламы": @"Ad Blocker",
             @"Скрывать промо в ленте и при старте": @"Hide sponsored posts and launch ads",
             @"Без эфиров": @"Hide Livestreams",
             @"Пропускать прямые трансляции": @"Skip live broadcasts in feed",
-            @"Без Shop и опросов": @"Hide Shop & Polls",
+            @"Без магазина и опросов": @"Hide Shop & Polls",
             @"Скрывать корзины, промо и опросы в ленте": @"Hide shop carts, promo cards & surveys",
             @"Фильтры ленты": @"Feed Filters",
             @"Стоп-слова, лимит длины и пропуск слайдшоу": @"Stop-words, max duration & skip slideshows",
@@ -82,7 +106,7 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Пункт «Репост» в меню комментария": @"Add “Repost” option to comments",
             @"Только от подписок": @"Following Only Reposts",
             @"Скрывать репосты незнакомых авторов": @"Hide reposts from non-following accounts",
-            @"Без тега репоста в DM": @"Hide DM Repost Tag",
+            @"Без метки репоста в ЛС": @"Hide DM Repost Tag",
             @"Не показывать метку репоста в переписке": @"Remove repost badge in DM chats",
 
             // Downloads items
@@ -95,7 +119,7 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Чистые ссылки": @"Clean Share Links",
             @"Убирать трекинг-параметры при копировании": @"Strip tracking params from copied URLs",
             @"Меню скачивания": @"Download Options",
-            @"Выбирать качество, фото или звук при сохранении публикации": @"Choose video quality, photos, or audio when saving a post",
+            @"Выбирать качество видео и сохранять фото или свой оригинальный звук": @"Choose video quality and save photos or your original audio",
             @"Подготовка звука…": @"Preparing audio…",
             @"Не удалось экспортировать файл": @"Couldn’t export the file",
             @"Не удалось экспортировать выбранные фото": @"Couldn’t export the selected photos",
@@ -105,13 +129,17 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Сохранить текущее фото": @"Save Current Photo",
             @"Выбрать фото": @"Choose a Photo",
             @"Сохранить все фото": @"Save All Photos",
-            @"Скачать только звук": @"Download Audio Only",
+            @"Скачать видео": @"Download Video",
+            @"Скачать фото": @"Download Photos",
+            @"Только звук (MP3)": @"Audio Only (MP3)",
+            @"Только звук (M4A)": @"Audio Only (M4A)",
+            @"Файл экспортирован": @"File exported",
+            @"Закрыть": @"Close",
             @"Куда сохранить?": @"Where to Save?",
             @"Поделиться или сохранить в Файлы": @"Share or Save to Files",
             @"Сохранить в Фото": @"Save to Photos",
             @"Сохранено в Фото": @"Saved to Photos",
             @"Фото %lu": @"Photo %lu",
-            @"Версия для скачивания": @"Download Version",
             @"Исходное качество": @"Original Quality",
             @"%ld кбит/с": @"%ld kbps",
             @"Отмена": @"Cancel",
@@ -146,7 +174,7 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Время сообщений": @"Message Timestamps",
             @"Показывать ЧЧ:ММ у каждого сообщения": @"Show HH:MM next to every DM bubble",
             @"Анти-удаление ЛС": @"Anti-Revoke DMs",
-            @"Хранить полученные текстовые сообщения с меткой об отзыве": @"Keep incoming text messages and mark them when recalled",
+            @"Хранить входящие сообщения с пометкой об удалении": @"Keep incoming text messages and mark them when recalled",
             @"удалено": @"deleted",
             @"Сохранённые ЛС": @"Saved DMs",
             @"Сохранённых удалённых сообщений пока нет": @"No recalled messages saved yet",
@@ -208,8 +236,7 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"%ld ч %02ld мин": @"%ld hr %02ld min",
             @"Защита Face ID": @"Biometric Lock",
             @"Защищать Входящие, переписку и настройки KyoTok биометрией или кодом-паролем": @"Protect Inbox, direct messages, and KyoTok settings with biometrics or a passcode",
-            @"Открыть Входящие и переписку": @"Unlock Inbox and direct messages",
-            @"Разблокировать сообщения": @"Unlock Messages",
+            @"Открыть «Входящие» и переписку": @"Unlock Inbox and direct messages",
             @"Не удалось проверить устройство": @"Couldn’t authenticate on this device",
             @"Открыть настройки KyoTok": @"Open KyoTok settings",
             @"Блок обновлений": @"Block Force Update",

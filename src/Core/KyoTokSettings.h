@@ -247,6 +247,7 @@ extern CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) CF_
 
 // Language (@"en" default, or @"ru") and first-launch onboarding state.
 + (NSString *)languageCode;
++ (NSString *)languageOverride;
 + (void)setLanguageCode:(NSString *)code;
 + (BOOL)isRussianLanguage;
 + (BOOL)hasCompletedOnboarding;

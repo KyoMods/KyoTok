@@ -671,7 +671,7 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
     NSFileManager *files = NSFileManager.defaultManager;
     NSURL *directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
                         URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
-    NSURL *output = [directory URLByAppendingPathComponent:@"KyoTok Settings.json"];
+    NSURL *output = [directory URLByAppendingPathComponent:KyoTokL(@"KyoTok Настройки.json", @"KyoTok Settings.json")];
     if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL] ||
         ![data writeToURL:output options:NSDataWritingAtomic error:NULL]) {
         [files removeItemAtURL:directory error:NULL];
@@ -1554,13 +1554,16 @@ static void KyoTokApplyRestoredAppIcon(void) {
 }
 
 - (void)handleLanguageSegmentTap:(UIButton *)sender {
-    NSString *target = (sender.tag == 1) ? @"ru" : @"en";
-    if ([[KyoTokSettings languageCode] isEqualToString:target]) return;
+    NSString *target = @[ @"auto", @"en", @"ru" ][sender.tag];
+    NSString *current = [KyoTokSettings languageOverride] ?: @"auto";
+    if ([current isEqualToString:target]) return;
     UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
     [haptic impactOccurred];
     [KyoTokSettings setLanguageCode:target];
     [self rebuildContent];
-    [KyoTokGlassPanel showToast:KyoTokL(@"Язык: Русский", @"Language: English")];
+    NSString *message = sender.tag == 0 ? KyoTokL(@"Язык определяется автоматически", @"Language follows your device or TikTok")
+        : KyoTokL(@"Выбран русский язык", @"English selected");
+    [KyoTokGlassPanel showToast:message];
 }
 
 - (void)handleShowOnboardingTap {

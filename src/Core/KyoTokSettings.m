@@ -442,7 +442,7 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                              defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"hide_shop_promo"
                                 sectionID:@"feed"
-                                    title:@"Без Shop и опросов"
+                                    title:@"Без магазина и опросов"
                                  subtitle:@"Скрывать корзины, промо и опросы в ленте"
                                    symbol:@"cart.badge.minus"
                              defaultValue:NO],
@@ -522,7 +522,7 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                              defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"repost_hide_dm_tag"
                                 sectionID:@"reposts"
-                                    title:@"Без тега репоста в DM"
+                                    title:@"Без метки репоста в ЛС"
                                  subtitle:@"Не показывать метку репоста в переписке"
                                    symbol:@"eye.slash.circle"
                              defaultValue:NO],
@@ -555,7 +555,7 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
             [KyoTokSettingItem itemWithID:@"media_export"
                                 sectionID:@"download"
                                     title:@"Меню скачивания"
-                                 subtitle:@"Выбирать качество, фото или звук при сохранении публикации"
+                                 subtitle:@"Выбирать качество видео и сохранять фото или свой оригинальный звук"
                                    symbol:@"music.note.list"
                              defaultValue:YES],
 
@@ -643,7 +643,7 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
             [KyoTokSettingItem itemWithID:@"anti_revoke_dm"
                                 sectionID:@"privacy"
                                     title:@"Анти-удаление ЛС"
-                                 subtitle:@"Хранить полученные текстовые сообщения с меткой об отзыве"
+                                 subtitle:@"Хранить входящие сообщения с пометкой об удалении"
                                    symbol:@"arrow.uturn.backward.circle"
                              defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"disable_dm_video_stack"
@@ -2012,7 +2012,7 @@ static NSArray<NSString *> *KyoTokParseStopWordTokens(NSString *raw) {
     }
     NSInteger maxDur = [self feedMaxDurationSec];
     if (maxDur > 0) {
-        [parts addObject:[NSString stringWithFormat:@"≤%lds", (long)maxDur]];
+        [parts addObject:[NSString stringWithFormat:KyoTokL(@"до %ld с", @"up to %ld s"), (long)maxDur]];
     }
     if ([self boolForKey:@"hide_slideshows"]) {
         [parts addObject:KyoTokL(@"без фото", @"no photos")];
@@ -2054,24 +2054,19 @@ static NSArray<NSString *> *KyoTokParseStopWordTokens(NSString *raw) {
     });
 }
 
-static NSString *KyoTokCachedLanguageCode = nil;
++ (NSString *)languageOverride {
+    return KyoTokSupportedLanguageCode([NSUserDefaults.standardUserDefaults stringForKey:KyoTokLanguageDefaultsKey]);
+}
 
 + (NSString *)languageCode {
-    @synchronized(self) {
-        if (!KyoTokCachedLanguageCode) {
-            NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:KyoTokLanguageDefaultsKey];
-            KyoTokCachedLanguageCode = [stored isEqualToString:@"ru"] ? @"ru" : @"en";
-        }
-        return KyoTokCachedLanguageCode;
-    }
+    return [self languageOverride] ?: KyoTokDetectedLanguageCode();
 }
 
 + (void)setLanguageCode:(NSString *)code {
-    NSString *normalized = [code isEqualToString:@"ru"] ? @"ru" : @"en";
-    @synchronized(self) {
-        KyoTokCachedLanguageCode = normalized;
-        [NSUserDefaults.standardUserDefaults setObject:normalized forKey:KyoTokLanguageDefaultsKey];
-    }
+    NSString *normalized = KyoTokSupportedLanguageCode(code);
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (normalized) [defaults setObject:normalized forKey:KyoTokLanguageDefaultsKey];
+    else [defaults removeObjectForKey:KyoTokLanguageDefaultsKey];
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSNotificationCenter.defaultCenter postNotificationName:KyoTokSettingsDidChangeNotification
                                                           object:nil
@@ -2141,7 +2136,6 @@ static void KyoTokInvalidateSettingsCaches(void) {
     KyoTokCachedFeedStopWords = nil;
     KyoTokCachedFeedStopWordTokens = nil;
     KyoTokCachedFeedMaxDuration = -1;
-    KyoTokCachedLanguageCode = nil;
 }
 
 #pragma mark - Settings backup
