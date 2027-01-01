@@ -532,6 +532,23 @@ static TTKTabBarController *KyoTokTabControllerForBar(TTKTabBar *bar, KyoTokTabB
     return nil;
 }
 
+static UIView *KyoTokTabButtonForSelectedType(TTKTabBarController *controller, NSArray<UIView *> *buttons) {
+    if (!controller || buttons.count == 0) return nil;
+    NSInteger type = controller.selectedButtonType;
+    if ([controller respondsToSelector:@selector(buttonForType:)]) {
+        id candidate = [(id<KyoTokTTKTabBarControllerInfo>)controller buttonForType:type];
+        if ([candidate isKindOfClass:[UIView class]] && !KyoTokIsPlusButton((UIView *)candidate) &&
+            [buttons indexOfObjectIdenticalTo:(UIView *)candidate] != NSNotFound) {
+            return (UIView *)candidate;
+        }
+    }
+    for (UIView *button in buttons) {
+        if (KyoTokIsPlusButton(button) || ![button respondsToSelector:@selector(type)]) continue;
+        if ([(id<KyoTokTTKTabBarButtonInfo>)button type] == type) return button;
+    }
+    return nil;
+}
+
 static UIView *KyoTokTabButtonForControllerSelection(TTKTabBarController *controller, NSArray<UIView *> *buttons) {
     if (!controller || buttons.count == 0) return nil;
     UITabBarController *tabs = (UITabBarController *)controller;
@@ -556,27 +573,12 @@ static UIView *KyoTokTabButtonForControllerSelection(TTKTabBarController *contro
             return button;
         }
     }
-    NSInteger type = controller.selectedButtonType;
-    for (UIView *button in buttons) {
-        if (KyoTokIsPlusButton(button) || ![button respondsToSelector:@selector(type)]) continue;
-        if ([(id<KyoTokTTKTabBarButtonInfo>)button type] == type) return button;
-    }
-    return nil;
+    return KyoTokTabButtonForSelectedType(controller, buttons);
 }
 
 static UIView *KyoTokSelectedTabButton(TTKTabBarController *controller,
                                        NSArray<UIView *> *buttons,
                                        KyoTokTabBarGlassState *state) {
-    if (state.hintedButton) {
-        UIView *hint = state.hintedButton;
-        BOOL fresh = (CACurrentMediaTime() - state.hintTimestamp) <= state.hintTTL;
-        if (fresh && !KyoTokIsPlusButton(hint) && [buttons indexOfObjectIdenticalTo:hint] != NSNotFound) {
-            return hint;
-        }
-        KyoTokClearButtonHint(state);
-    }
-
-    UIView *controllerBtn = KyoTokTabButtonForControllerSelection(controller, buttons);
     UIView *uniqueStatusBtn = nil;
     NSUInteger statusMatchCount = 0;
     for (UIView *button in buttons) {
@@ -585,6 +587,23 @@ static UIView *KyoTokSelectedTabButton(TTKTabBarController *controller,
             uniqueStatusBtn = button;
         }
     }
+
+    if (state.hintedButton) {
+        UIView *hint = state.hintedButton;
+        BOOL fresh = (CACurrentMediaTime() - state.hintTimestamp) <= state.hintTTL;
+        if (fresh && !KyoTokIsPlusButton(hint) && [buttons indexOfObjectIdenticalTo:hint] != NSNotFound) {
+            BOOL superseded = (statusMatchCount == 1 &&
+                               uniqueStatusBtn != hint &&
+                               KyoTokTabButtonIsNormalByStatus(hint) &&
+                               KyoTokTabButtonForSelectedType(controller, buttons) != hint);
+            if (!superseded) {
+                return hint;
+            }
+        }
+        KyoTokClearButtonHint(state);
+    }
+
+    UIView *controllerBtn = KyoTokTabButtonForControllerSelection(controller, buttons);
     if (statusMatchCount == 1) {
         if (!controllerBtn || controllerBtn == uniqueStatusBtn || KyoTokTabButtonIsNormalByStatus(controllerBtn)) {
             return uniqueStatusBtn;
@@ -982,6 +1001,21 @@ void KyoTokApplyTabBarGlassToAll(BOOL animated) {
     }
 }
 
+void KyoTokSyncTabBarSelectionCommitted(TTKTabBarController *controller, BOOL selectionChanged, BOOL animated) {
+    if (!controller) return;
+    KyoTokPrivacyTabSelectionDidChange(controller);
+    if (!KyoTokTabBarGlassAllowed()) return;
+    for (TTKTabBar *target in KyoTokAllBarsForController(controller)) {
+        KyoTokTabBarGlassState *state = KyoTokGetTabBarGlassState(target, YES);
+        state.controller = controller;
+        if (selectionChanged) {
+            KyoTokClearButtonHint(state);
+        }
+        KyoTokApplyTabBarGlass(target, animated);
+        KyoTokScheduleReconcile(target, state, animated);
+    }
+}
+
 void KyoTokSyncTabBarSelectionForTab(TTKTabBarController *controller, id selectedTab, BOOL animated) {
     if (!controller) return;
     KyoTokPrivacyTabSelectionDidChange(controller);
@@ -990,17 +1024,8 @@ void KyoTokSyncTabBarSelectionForTab(TTKTabBarController *controller, id selecte
     for (TTKTabBar *target in KyoTokAllBarsForController(controller)) {
         KyoTokTabBarGlassState *state = KyoTokGetTabBarGlassState(target, YES);
         state.controller = controller;
-        if (explicitBtn) {
-            if (!KyoTokIsPlusButton(explicitBtn)) {
-                KyoTokRecordButtonHint(target, state, explicitBtn, 0.55);
-            }
-        } else {
-            KyoTokClearButtonHint(state);
-            NSArray<UIView *> *buttons = KyoTokSortedVisibleTabButtons(target, state);
-            UIView *committedBtn = KyoTokTabButtonForControllerSelection(controller, buttons);
-            if (committedBtn) {
-                KyoTokRecordButtonHint(target, state, committedBtn, 0.28);
-            }
+        if (explicitBtn && !KyoTokIsPlusButton(explicitBtn)) {
+            KyoTokRecordButtonHint(target, state, explicitBtn, 0.55);
         }
         KyoTokApplyTabBarGlass(target, animated);
         KyoTokScheduleReconcile(target, state, animated);
@@ -1008,7 +1033,7 @@ void KyoTokSyncTabBarSelectionForTab(TTKTabBarController *controller, id selecte
 }
 
 void KyoTokSyncTabBarSelection(TTKTabBarController *controller, BOOL animated) {
-    KyoTokSyncTabBarSelectionForTab(controller, nil, animated);
+    KyoTokSyncTabBarSelectionCommitted(controller, YES, animated);
 }
 
 %group TabBarHooks
@@ -1287,13 +1312,55 @@ void KyoTokSyncTabBarSelection(TTKTabBarController *controller, BOOL animated) {
     KyoTokTabBarGlassState *state = KyoTokGetTabBarGlassState(tb, YES);
     if (state.isDraggingPill) return;
     if ((status & ~1L) == 2L) {
+        if (state.hintedButton && state.hintedButton != self) {
+            BOOL hintFresh = (CACurrentMediaTime() - state.hintTimestamp) <= state.hintTTL;
+            if (hintFresh) {
+                TTKTabBarController *controller = KyoTokTabControllerForBar(tb, state);
+                NSArray<UIView *> *buttons = KyoTokSortedVisibleTabButtons(tb, state);
+                UIView *typeBtn = controller ? KyoTokTabButtonForSelectedType(controller, buttons) : nil;
+                if (typeBtn == state.hintedButton) {
+                    KyoTokScheduleReconcile(tb, state, animation);
+                    return;
+                }
+            }
+        }
         KyoTokRecordButtonHint(tb, state, self, 0.35);
         KyoTokApplyTabBarGlass(tb, animation);
         KyoTokScheduleReconcile(tb, state, animation);
     } else if (status == 1L && state.hintedButton == self) {
         KyoTokClearButtonHint(state);
+        KyoTokApplyTabBarGlass(tb, animation);
         KyoTokScheduleReconcile(tb, state, animation);
     }
+}
+
+%end
+
+%hook TTKTabBarManager
+
+- (void)p_scheduleDeferredPageSwitch:(id)pending {
+    if (!pending || !KyoTokTabBarGlassAllowed() || ![KyoTokSettings tabGlassPillEnabled]) {
+        %orig(pending);
+        return;
+    }
+    SEL setSel = @selector(setPendingPageSwitch:);
+    SEL commitSel = @selector(p_commitPendingPageSwitch:);
+    if (![self respondsToSelector:setSel] || ![self respondsToSelector:commitSel]) {
+        %orig(pending);
+        return;
+    }
+    id prev = [self respondsToSelector:@selector(pendingPageSwitch)] ? [self pendingPageSwitch] : nil;
+    if (prev) {
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:commitSel object:prev];
+    }
+    [self setPendingPageSwitch:pending];
+    // Give Core Animation a full frame commit before the target tab (notably Profile)
+    // runs synchronous view loading/layout on the main thread; TikTok's original 0.0s
+    // delay can fire before the pill animation reaches the render server.
+    [self performSelector:commitSel
+               withObject:pending
+               afterDelay:0.032
+                  inModes:@[NSRunLoopCommonModes]];
 }
 
 %end

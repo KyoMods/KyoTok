@@ -535,6 +535,12 @@
 - (UIView *)buttonForIndex:(NSInteger)index;
 @end
 
+@interface TTKTabBarManager : NSObject
+- (id)pendingPageSwitch;
+- (void)setPendingPageSwitch:(id)pending;
+- (void)p_commitPendingPageSwitch:(id)pending;
+@end
+
 @interface AWEFeedContainerViewController : UIViewController
 - (UIView *)tabContainerView;
 - (UIView *)topTabControlView;
@@ -1462,6 +1468,7 @@ FOUNDATION_EXTERN void KyoTokRefreshActiveVideoButtons(void);
 
 FOUNDATION_EXTERN void KyoTokApplyTabBarGlassToAll(BOOL animated);
 FOUNDATION_EXTERN void KyoTokSyncTabBarSelection(TTKTabBarController *controller, BOOL animated);
+FOUNDATION_EXTERN void KyoTokSyncTabBarSelectionCommitted(TTKTabBarController *controller, BOOL selectionChanged, BOOL animated);
 FOUNDATION_EXTERN void KyoTokSyncTabBarSelectionForTab(TTKTabBarController *controller, id selectedTab, BOOL animated);
 
 FOUNDATION_EXTERN void KyoTokEnsureBackgroundAudioSession(void);

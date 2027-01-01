@@ -358,12 +358,13 @@ void KyoTokPrivacyTabSelectionDidChange(TTKTabBarController *controller) {
 
 static void KyoTokPrivacyTabSelectionChanged(UITabBarController *tabs, id selectedTab, BOOL hasExplicitTab, UIViewController *previous) {
     KyoTokRememberPublicTab(tabs);
+    BOOL selectionChanged = (previous != tabs.selectedViewController);
     if (hasExplicitTab) {
         KyoTokSyncTabBarSelectionForTab((TTKTabBarController *)tabs, selectedTab, YES);
     } else {
-        KyoTokSyncTabBarSelection((TTKTabBarController *)tabs, YES);
+        KyoTokSyncTabBarSelectionCommitted((TTKTabBarController *)tabs, selectionChanged, YES);
     }
-    if (previous != tabs.selectedViewController) KyoTokRequestPrivacyAuthentication();
+    if (selectionChanged) KyoTokRequestPrivacyAuthentication();
 }
 
 %group PrivacyLockHooks
