@@ -1,5 +1,6 @@
 #import "KyoTokPet.h"
 #import "KyoTokPetSprites.h"
+#import "KyoTokPetSurfaces.h"
 #import "KyoTokSettings.h"
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
@@ -7,6 +8,17 @@
 
 static inline CGFloat KyoTokPetRand(void) {
     return (CGFloat)arc4random() / (CGFloat)UINT32_MAX;
+}
+
+static const CGFloat KyoTokPetGravity = 1220.0;
+static const CGFloat KyoTokPetTerminalVelocity = 780.0;
+
+static CGFloat KyoTokPetClamp(CGFloat value, CGFloat lower, CGFloat upper) {
+    return MIN(MAX(value, lower), upper);
+}
+
+static BOOL KyoTokPetAboveLedge(CGFloat x, CGRect frame) {
+    return !CGRectIsEmpty(frame) && x >= CGRectGetMinX(frame) && x <= CGRectGetMaxX(frame);
 }
 
 #pragma mark - Preview view (for picker card)
@@ -78,9 +90,17 @@ static inline CGFloat KyoTokPetRand(void) {
 @property (nonatomic, strong) CALayer *spriteLayer;
 @property (nonatomic, strong) NSArray<UIImage *> *frames;
 @property (nonatomic, strong) NSTimer *animTimer;
-@property (nonatomic, strong) CADisplayLink *fallLink;
-@property (nonatomic, assign) CFTimeInterval lastFallTimestamp;
-@property (nonatomic, assign) BOOL isFalling;
+@property (nonatomic, strong) CADisplayLink *physicsLink;
+@property (nonatomic, assign) CFTimeInterval lastPhysicsTimestamp;
+@property (nonatomic) BOOL isFalling;
+@property (nonatomic) BOOL grounded;
+@property (nonatomic) BOOL reduceMotion;
+@property (nonatomic) CFTimeInterval nextSurfaceSample;
+@property (nonatomic, strong) NSArray<KyoTokPetSurface *> *surfaces;
+@property (nonatomic, strong) KyoTokPetSurface *support;
+@property (nonatomic, strong) KyoTokPetSurface *commentSurface;
+@property (nonatomic) CGFloat supportOffsetX;
+@property (nonatomic) CGRect lastCommentFrame;
 @property (nonatomic, assign) CGFloat velocityX;
 @property (nonatomic, assign) CGFloat velocityY;
 @property (nonatomic, assign) BOOL running;
@@ -114,6 +134,8 @@ static inline CGFloat KyoTokPetRand(void) {
     _state = KyoTokPetStateIdle;
     _walkSpeed = (mode == KyoTokPetModeBanner) ? 24.0 : 30.0;
     _lastInteractionTime = CACurrentMediaTime();
+    _lastCommentFrame = CGRectNull;
+    _reduceMotion = UIAccessibilityIsReduceMotionEnabled();
     _stateUntil = _lastInteractionTime + 1.8;
     _nextBlinkTime = _lastInteractionTime + 2.4 + KyoTokPetRand() * 2.2;
     _nextZzzTime = 0.0;
@@ -153,6 +175,7 @@ static inline CGFloat KyoTokPetRand(void) {
     NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
     [nc addObserver:self selector:@selector(handleSettingsChanged:) name:KyoTokSettingsDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(handlePetEvent:) name:KyoTokPetEventNotification object:nil];
+    [nc addObserver:self selector:@selector(handleMotionPreference) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(handleEnterBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
     [nc addObserver:self selector:@selector(handleEnterForeground) name:UIApplicationWillEnterForegroundNotification object:nil];
     [nc addObserver:self selector:@selector(handleEnterBackground) name:UISceneDidEnterBackgroundNotification object:nil];
@@ -162,7 +185,7 @@ static inline CGFloat KyoTokPetRand(void) {
 
 - (void)dealloc {
     [self.animTimer invalidate];
-    [self.fallLink invalidate];
+    [self.physicsLink invalidate];
     [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
@@ -211,7 +234,7 @@ static inline CGFloat KyoTokPetRand(void) {
     if (self.hidden || self.alpha < 0.05 || !self.userInteractionEnabled) {
         return nil;
     }
-    CGRect hitBounds = CGRectInset(self.bounds, -6.0, -6.0);
+    CGRect hitBounds = self.bounds;
     return CGRectContainsPoint(hitBounds, point) ? self : nil;
 }
 
@@ -220,6 +243,21 @@ static inline CGFloat KyoTokPetRand(void) {
     if (self.superview && !self.positionInitialized) {
         [self placeInitialPosition];
     }
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    [self updateTimerState];
+}
+
+- (CGRect)overlayCenterLimits {
+    UIView *parent = self.superview;
+    CGRect safe = UIEdgeInsetsInsetRect(parent.bounds, parent.safeAreaInsets);
+    CGFloat marginX = CGRectGetWidth(self.bounds) * 0.5 + 6.0;
+    CGFloat marginY = CGRectGetHeight(self.bounds) * 0.5;
+    return CGRectMake(CGRectGetMinX(safe) + marginX, CGRectGetMinY(safe) + marginY + 4.0,
+                      MAX(0.0, CGRectGetWidth(safe) - marginX * 2.0),
+                      MAX(0.0, CGRectGetHeight(safe) - marginY * 2.0 - 6.0));
 }
 
 - (void)placeInitialPosition {
@@ -236,22 +274,15 @@ static inline CGFloat KyoTokPetRand(void) {
         self.facingRight = NO;
         [self applyFacingTransform];
     } else {
-        UIEdgeInsets safe = parent.safeAreaInsets;
-        CGFloat minX = safe.left + halfW + 10.0;
-        CGFloat maxX = parent.bounds.size.width - safe.right - halfW - 10.0;
-        CGFloat minY = safe.top + halfH + 54.0;
-        CGFloat maxY = parent.bounds.size.height - safe.bottom - halfH - 58.0;
-        if (maxX < minX) maxX = minX;
-        if (maxY < minY) maxY = minY;
-
-        CGFloat cx = minX + (maxX - minX) * 0.24;
-        CGFloat cy = maxY;
+        CGRect limits = [self overlayCenterLimits];
+        CGFloat cx = CGRectGetMinX(limits) + CGRectGetWidth(limits) * 0.24;
+        CGFloat cy = CGRectGetMaxY(limits) - MIN(64.0, CGRectGetHeight(limits));
         if ([KyoTokSettings hasSavedPetPosition]) {
             double fx = 0.24;
             double fy = 1.0;
             [KyoTokSettings getSavedPetPositionX:&fx y:&fy];
-            cx = minX + (maxX - minX) * (CGFloat)fx;
-            cy = minY + (maxY - minY) * (CGFloat)fy;
+            cx = CGRectGetMinX(limits) + CGRectGetWidth(limits) * fx;
+            cy = CGRectGetMinY(limits) + CGRectGetHeight(limits) * fy;
         }
         self.center = CGPointMake(cx, cy);
     }
@@ -265,23 +296,19 @@ static inline CGFloat KyoTokPetRand(void) {
         return;
     }
 
-    CGFloat halfW = self.bounds.size.width * 0.5;
-    CGFloat halfH = self.bounds.size.height * 0.5;
     CGPoint c = self.center;
     if (self.mode == KyoTokPetModeBanner) {
+        CGFloat halfW = self.bounds.size.width * 0.5;
+        CGFloat halfH = self.bounds.size.height * 0.5;
         CGFloat minX = halfW + 10.0;
         CGFloat maxX = MAX(minX, parent.bounds.size.width - halfW - 10.0);
         c.x = fmin(fmax(c.x, minX), maxX);
         CGFloat floorY = self.surfaceYAtX ? self.surfaceYAtX(c.x) : (parent.bounds.size.height - 6.0);
         c.y = floorY - halfH + 3.0;
     } else {
-        UIEdgeInsets safe = parent.safeAreaInsets;
-        CGFloat minX = safe.left + halfW + 10.0;
-        CGFloat maxX = MAX(minX, parent.bounds.size.width - safe.right - halfW - 10.0);
-        CGFloat minY = safe.top + halfH + 54.0;
-        CGFloat maxY = MAX(minY, parent.bounds.size.height - safe.bottom - halfH - 58.0);
-        c.x = fmin(fmax(c.x, minX), maxX);
-        c.y = fmin(fmax(c.y, minY), maxY);
+        CGRect limits = [self overlayCenterLimits];
+        c.x = KyoTokPetClamp(c.x, CGRectGetMinX(limits), CGRectGetMaxX(limits));
+        c.y = KyoTokPetClamp(c.y, CGRectGetMinY(limits), CGRectGetMaxY(limits));
     }
 
     if (animated) {
@@ -297,15 +324,9 @@ static inline CGFloat KyoTokPetRand(void) {
     if (self.mode != KyoTokPetModeOverlay) return;
     UIView *parent = self.superview;
     if (!parent || CGRectIsEmpty(parent.bounds)) return;
-    UIEdgeInsets safe = parent.safeAreaInsets;
-    CGFloat halfW = self.bounds.size.width * 0.5;
-    CGFloat halfH = self.bounds.size.height * 0.5;
-    CGFloat minX = safe.left + halfW + 10.0;
-    CGFloat maxX = MAX(minX, parent.bounds.size.width - safe.right - halfW - 10.0);
-    CGFloat minY = safe.top + halfH + 54.0;
-    CGFloat maxY = MAX(minY, parent.bounds.size.height - safe.bottom - halfH - 58.0);
-    double fx = (maxX > minX) ? ((self.center.x - minX) / (maxX - minX)) : 0.24;
-    double fy = (maxY > minY) ? ((self.center.y - minY) / (maxY - minY)) : 1.0;
+    CGRect limits = [self overlayCenterLimits];
+    double fx = CGRectGetWidth(limits) > 0.0 ? (self.center.x - CGRectGetMinX(limits)) / CGRectGetWidth(limits) : 0.24;
+    double fy = CGRectGetHeight(limits) > 0.0 ? (self.center.y - CGRectGetMinY(limits)) / CGRectGetHeight(limits) : 1.0;
     [KyoTokSettings setSavedPetPositionX:fx y:fy];
 }
 
@@ -321,126 +342,241 @@ static inline CGFloat KyoTokPetRand(void) {
     [self updateTimerState];
 }
 
-- (void)stopFalling {
+- (void)stopPhysics {
+    [self.physicsLink invalidate];
+    self.physicsLink = nil;
+    self.lastPhysicsTimestamp = 0.0;
+    self.nextSurfaceSample = 0.0;
+    self.surfaces = nil;
+    self.support = nil;
+    self.commentSurface = nil;
+    self.lastCommentFrame = CGRectNull;
+    self.grounded = NO;
     self.isFalling = NO;
     self.velocityX = 0.0;
     self.velocityY = 0.0;
-    self.lastFallTimestamp = 0.0;
-    if (self.fallLink) {
-        [self.fallLink invalidate];
-        self.fallLink = nil;
-    }
 }
 
 - (void)startFallingWithVelocityX:(CGFloat)vx velocityY:(CGFloat)vy {
-    if (self.mode != KyoTokPetModeOverlay) return;
-    if (![KyoTokSettings boolForKey:@"pet_gravity"] || ![KyoTokSettings boolForKey:@"pet_enabled"]) return;
-    if (self.appInBackground || !self.superview) return;
-
-    UIView *parent = self.superview;
-    UIEdgeInsets safe = parent.safeAreaInsets;
-    CGFloat halfH = self.bounds.size.height * 0.5;
-    CGFloat minY = safe.top + halfH + 54.0;
-    CGFloat maxY = MAX(minY, parent.bounds.size.height - safe.bottom - halfH - 58.0);
-    if (self.center.y >= maxY - 1.0 && vy >= 0.0) {
-        return;
-    }
-
+    self.support = nil;
+    self.grounded = NO;
     self.isFalling = YES;
-    self.velocityX = fmin(fmax(vx, -520.0), 520.0);
-    self.velocityY = fmin(fmax(vy, -420.0), 650.0);
-    self.lastFallTimestamp = 0.0;
-    if (!self.fallLink) {
-        KyoTokPetDisplayLinkProxy *proxy = [KyoTokPetDisplayLinkProxy new];
-        proxy.target = self;
-        proxy.action = @selector(stepFallWithDisplayLink:);
-        self.fallLink = [CADisplayLink displayLinkWithTarget:proxy selector:@selector(tick:)];
-        self.fallLink.preferredFrameRateRange = CAFrameRateRangeMake(60, 120, 120);
-        [self.fallLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
-    }
+    self.velocityX = KyoTokPetClamp(vx, -550.0, 550.0);
+    self.velocityY = KyoTokPetClamp(vy, -490.0, KyoTokPetTerminalVelocity);
 }
 
-- (void)stepFallWithDisplayLink:(CADisplayLink *)link {
-    UIView *parent = self.superview;
-    if (!parent || self.isDragging || self.appInBackground ||
-        !self.running || ![KyoTokSettings boolForKey:@"pet_gravity"] ||
-        ![KyoTokSettings boolForKey:@"pet_enabled"]) {
-        [self stopFalling];
+- (void)setWalkingDirection:(BOOL)right {
+    if (self.facingRight == right) return;
+    self.facingRight = right;
+    [self applyFacingTransform];
+}
+
+- (void)refreshSurfacesInHost:(UIView *)host time:(CFTimeInterval)time {
+    if (time < self.nextSurfaceSample) return;
+    self.nextSurfaceSample = time + (self.reduceMotion ? 0.15 : 1.0 / 12.0);
+    self.surfaces = KyoTokPetScanSurfaces(host);
+    KyoTokPetSurface *support = self.support;
+    KyoTokPetSurface *comments = nil;
+    KyoTokPetSurface *updatedSupport = nil;
+    for (KyoTokPetSurface *surface in self.surfaces) {
+        if (surface.kind == KyoTokPetSurfaceComments) comments = surface;
+        if (support.view && surface.view == support.view && surface.textLayer == support.textLayer &&
+            surface.kind == support.kind && surface.lineIndex == support.lineIndex &&
+            (surface.text == support.text || [surface.text isEqualToString:support.text])) {
+            updatedSupport = surface;
+        }
+    }
+    if (support && !updatedSupport) {
+        [self startFallingWithVelocityX:0.0 velocityY:0.0];
+    } else {
+        self.support = updatedSupport;
+    }
+    if (self.commentSurface.view != comments.view) self.lastCommentFrame = CGRectNull;
+    self.commentSurface = comments;
+}
+
+- (void)landOnSurface:(KyoTokPetSurface *)surface fullFrame:(CGRect)frame now:(CFTimeInterval)now {
+    BOOL wasFalling = self.isFalling;
+    self.isFalling = NO;
+    self.grounded = YES;
+    self.velocityX = 0.0;
+    self.velocityY = 0.0;
+    self.support = surface;
+    self.supportOffsetX = surface ? self.center.x - CGRectGetMinX(frame) : 0.0;
+    if (wasFalling && self.state == KyoTokPetStateDrag) {
+        self.state = KyoTokPetStateIdle;
+        self.stateUntil = now + 0.6;
+        [self updateSpriteFrameForNow:now];
+    }
+    if (wasFalling) [self saveNormalizedOverlayPosition];
+}
+
+- (BOOL)hopFromLedge:(CGFloat)y toward:(CGFloat)direction {
+    CGFloat closest = 80.0;
+    CGRect destination = CGRectNull;
+    for (KyoTokPetSurface *candidate in self.surfaces) {
+        CGRect frame = candidate.sampledFrame;
+        if (candidate == self.support || CGRectIsEmpty(frame)) continue;
+        CGFloat edge = direction > 0.0 ? CGRectGetMinX(frame) : CGRectGetMaxX(frame);
+        CGFloat dx = (edge - self.center.x) * direction;
+        CGFloat dy = CGRectGetMinY(frame) - y;
+        if (dx >= 5.0 && dx < closest && dy >= -19.0 && dy <= 65.0) {
+            closest = dx;
+            destination = frame;
+        }
+    }
+    if (CGRectIsNull(destination)) return NO;
+    CGFloat dy = CGRectGetMinY(destination) - y;
+    const CGFloat lift = 255.0;
+    CGFloat time = (lift + sqrt(lift * lift + 2.0 * KyoTokPetGravity * dy)) / KyoTokPetGravity;
+    CGFloat offset = MIN(8.0, CGRectGetWidth(destination) * 0.4);
+    [self startFallingWithVelocityX:direction * (closest + offset) / time velocityY:-lift];
+    return YES;
+}
+
+- (void)stepPhysics:(CADisplayLink *)link {
+    UIView *host = self.superview;
+    if (!host.window || CGRectIsEmpty(host.bounds)) return;
+    CFTimeInterval now = link.timestamp;
+    CGFloat dt = self.lastPhysicsTimestamp > 0.0 ? MIN(0.05, now - self.lastPhysicsTimestamp) : 1.0 / 60.0;
+    self.lastPhysicsTimestamp = now;
+    BOOL wasOnBottom = self.grounded && (!self.support || self.support.kind == KyoTokPetSurfaceTabBar);
+    [self refreshSurfacesInHost:host time:now];
+
+    CGRect previousSheet = self.lastCommentFrame;
+    CGRect fullSheet = CGRectNull;
+    CGRect sheet = [self.commentSurface visibleFrameInHost:host fullFrame:&fullSheet];
+    self.lastCommentFrame = sheet;
+    if (self.isDragging) return;
+
+    CGRect limits = [self overlayCenterLimits];
+    CGFloat minX = CGRectGetMinX(limits), maxX = CGRectGetMaxX(limits);
+    CGFloat halfH = CGRectGetHeight(self.bounds) * 0.5;
+    CGFloat floorY = CGRectGetMaxY(limits) + halfH;
+    CGPoint center = self.center;
+    CGFloat foot = center.y + halfH;
+    CGFloat sheetY = CGRectGetMinY(sheet);
+    BOOL loweringSheet = !CGRectIsEmpty(previousSheet) && sheetY > CGRectGetMinY(previousSheet) + 0.2;
+    BOOL sheetRisesUnderFoot = !CGRectIsEmpty(previousSheet) && CGRectGetMinY(previousSheet) >= foot - 1.0 &&
+        sheetY < CGRectGetMinY(previousSheet) - 0.25;
+    if (self.support != self.commentSurface && KyoTokPetAboveLedge(center.x, sheet) &&
+        sheetY <= foot && (sheetRisesUnderFoot || (CGRectIsNull(previousSheet) && wasOnBottom &&
+                                                   foot - sheetY < 48.0))) {
+        self.center = CGPointMake(center.x, sheetY - halfH);
+        [self landOnSurface:self.commentSurface fullFrame:fullSheet now:now];
         return;
     }
 
-    CFTimeInterval ts = link.timestamp;
-    CGFloat dt = (self.lastFallTimestamp > 0.0) ? (CGFloat)(ts - self.lastFallTimestamp) : (1.0 / 60.0);
-    self.lastFallTimestamp = ts;
-    dt = fmin(fmax(dt, 0.001), 0.033);
-
-    UIEdgeInsets safe = parent.safeAreaInsets;
-    CGFloat halfW = self.bounds.size.width * 0.5;
-    CGFloat halfH = self.bounds.size.height * 0.5;
-    CGFloat minX = safe.left + halfW + 10.0;
-    CGFloat maxX = MAX(minX, parent.bounds.size.width - safe.right - halfW - 10.0);
-    CGFloat minY = safe.top + halfH + 46.0;
-    CGFloat maxY = MAX(minY, parent.bounds.size.height - safe.bottom - halfH - 58.0);
-
-    const CGFloat gravity = 1480.0;
-    self.velocityY += gravity * dt;
-    CGFloat nx = self.center.x + self.velocityX * dt;
-    CGFloat ny = self.center.y + self.velocityY * dt;
-
-    if (nx <= minX) {
-        nx = minX;
-        self.velocityX = fabs(self.velocityX) * 0.45;
-        self.facingRight = YES;
-        [self applyFacingTransform];
-    } else if (nx >= maxX) {
-        nx = maxX;
-        self.velocityX = -fabs(self.velocityX) * 0.45;
-        self.facingRight = NO;
-        [self applyFacingTransform];
-    }
-
-    if (ny < minY) {
-        ny = minY;
-        if (self.velocityY < 0.0) self.velocityY = -self.velocityY * 0.25;
-    }
-
-    if (ny >= maxY) {
-        ny = maxY;
-        CGFloat impact = fabs(self.velocityY);
-        self.center = CGPointMake(nx, ny);
-        if (impact > 110.0) {
-            self.velocityY = -impact * 0.34;
-            self.velocityX *= 0.72;
-            [self performSquashBounceWithIntensity:fmin(impact / 620.0, 1.0)];
-            UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleSoft];
-            [haptic impactOccurredWithIntensity:fmin(0.25 + impact / 950.0, 0.75)];
+    CGFloat walk = !self.reduceMotion && self.state == KyoTokPetStateWalk ? self.walkSpeed : 0.0;
+    CGFloat direction = self.facingRight ? 1.0 : -1.0;
+    if (self.grounded) {
+        KyoTokPetSurface *support = self.support;
+        CGRect fullSupport = CGRectNull;
+        CGRect ledge = CGRectMake(minX, floorY, maxX - minX, 2.0);
+        if (support) ledge = [support visibleFrameInHost:host fullFrame:&fullSupport];
+        BOOL loweredSheet = support && support.kind == KyoTokPetSurfaceComments &&
+            (CGRectGetMinY(ledge) - foot > 0.65);
+        if (CGRectIsEmpty(ledge) || loweredSheet) {
+            [self startFallingWithVelocityX:direction * walk velocityY:0.0];
         } else {
-            [self stopFalling];
-            self.state = KyoTokPetStateIdle;
-            self.stateUntil = CACurrentMediaTime() + 1.8;
-            [self saveNormalizedOverlayPosition];
-            [self updateSpriteFrameForNow:CACurrentMediaTime()];
+            CGFloat baseX = support ? CGRectGetMinX(fullSupport) + self.supportOffsetX : center.x;
+            CGFloat left = MAX(minX, CGRectGetMinX(ledge));
+            CGFloat right = MIN(maxX, CGRectGetMaxX(ledge));
+            CGFloat x = baseX + direction * walk * dt;
+            CGFloat y = CGRectGetMinY(ledge) - halfH;
+            if (left > right || baseX < left - 2.0 || baseX > right + 2.0) {
+                [self startFallingWithVelocityX:direction * walk velocityY:0.0];
+            } else if (x >= left && x <= right) {
+                CGPoint next = CGPointMake(x, KyoTokPetClamp(y, CGRectGetMinY(limits), CGRectGetMaxY(limits)));
+                if (!CGPointEqualToPoint(self.center, next)) self.center = next;
+                if (support) self.supportOffsetX = x - CGRectGetMinX(fullSupport);
+                return;
+            } else {
+                BOOL screenEdge = x < minX || x > maxX;
+                if (!screenEdge && KyoTokPetRand() < 0.30 && [self hopFromLedge:foot toward:direction]) return;
+                if (screenEdge || KyoTokPetRand() < 0.58) {
+                    [self setWalkingDirection:!self.facingRight];
+                    CGFloat edgeX = KyoTokPetClamp(x, left, right);
+                    self.center = CGPointMake(edgeX, y);
+                    if (support) self.supportOffsetX = edgeX - CGRectGetMinX(fullSupport);
+                    return;
+                }
+                // Place the feet just past the ledge before gravity resumes.
+                self.center = CGPointMake(x + direction, center.y);
+                [self startFallingWithVelocityX:direction * walk velocityY:0.0];
+                return;
+            }
+        }
+    }
+
+    center = self.center;
+    foot = center.y + halfH;
+    self.velocityY = MIN(self.velocityY + KyoTokPetGravity * dt, KyoTokPetTerminalVelocity);
+    CGFloat x = center.x + self.velocityX * dt;
+    CGFloat y = center.y + self.velocityY * dt;
+    if (x < minX || x > maxX) {
+        x = KyoTokPetClamp(x, minX, maxX);
+        self.velocityX *= -0.30;
+        [self setWalkingDirection:(self.velocityX > 0.0)];
+    }
+    if (y < CGRectGetMinY(limits)) {
+        y = CGRectGetMinY(limits);
+        self.velocityY = MAX(0.0, -self.velocityY * 0.18);
+    }
+
+    KyoTokPetSurface *landing = nil;
+    CGRect landingFrame = CGRectNull;
+    CGFloat nextFoot = y + halfH;
+    CGFloat landingY = floorY;
+    if (self.velocityY >= 0.0) {
+        for (KyoTokPetSurface *candidate in self.surfaces) {
+            if (candidate.kind == KyoTokPetSurfaceComments && loweringSheet) continue;
+            CGRect frame = candidate.kind == KyoTokPetSurfaceComments ? sheet : candidate.sampledFrame;
+            if (CGRectIsEmpty(frame) || x < CGRectGetMinX(frame) - 16.0 || x > CGRectGetMaxX(frame) + 16.0 ||
+                CGRectGetMinY(frame) < foot - 9.0 || CGRectGetMinY(frame) > nextFoot + 18.0) continue;
+            CGRect full = CGRectNull;
+            frame = [candidate visibleFrameInHost:host fullFrame:&full];
+            CGFloat edge = CGRectGetMinY(frame);
+            if (KyoTokPetAboveLedge(x, frame) && edge >= foot - 0.75 && edge <= nextFoot &&
+                edge >= CGRectGetMinY(limits) + halfH && edge <= landingY) {
+                landing = candidate;
+                landingFrame = full;
+                landingY = edge;
+            }
+        }
+    }
+    if (landing || nextFoot >= floorY) {
+        self.center = CGPointMake(x, landingY - halfH);
+        CGFloat impact = self.velocityY;
+        if (!self.reduceMotion && impact > 135.0 && landing.kind != KyoTokPetSurfaceComments) {
+            self.velocityY = -impact * 0.23;
+            self.velocityX *= 0.40;
+            [self performSquashBounceWithIntensity:MIN(impact / 600.0, 1.0)];
+        } else {
+            [self landOnSurface:landing fullFrame:landingFrame now:now];
         }
         return;
     }
 
-    self.center = CGPointMake(nx, ny);
-    if (self.velocityY > 180.0 && self.state != KyoTokPetStateDrag) {
+    self.center = CGPointMake(x, y);
+    self.isFalling = YES;
+    if (self.velocityY > 160.0 && self.state != KyoTokPetStateDrag) {
         self.state = KyoTokPetStateDrag;
-        [self updateSpriteFrameForNow:CACurrentMediaTime()];
+        [self updateSpriteFrameForNow:now];
     }
 }
 
 - (void)performSquashBounceWithIntensity:(CGFloat)intensity {
-    CGFloat sx = 1.0 + 0.20 * intensity;
-    CGFloat sy = 1.0 - 0.18 * intensity;
-    [UIView animateWithDuration:0.06 animations:^{
-        self.transform = CGAffineTransformMakeScale(sx, sy);
-    } completion:^(BOOL finished) {
-        [UIView animateWithDuration:0.20 delay:0.0 usingSpringWithDamping:0.55 initialSpringVelocity:0.8 options:0 animations:^{
-            self.transform = CGAffineTransformIdentity;
-        } completion:nil];
-    }];
+    CAKeyframeAnimation *squash = [CAKeyframeAnimation animationWithKeyPath:@"transform"];
+    squash.additive = YES;
+    squash.values = @[
+        [NSValue valueWithCATransform3D:CATransform3DIdentity],
+        [NSValue valueWithCATransform3D:CATransform3DMakeScale(1.0 + 0.20 * intensity, 1.0 - 0.18 * intensity, 1.0)],
+        [NSValue valueWithCATransform3D:CATransform3DIdentity],
+    ];
+    squash.keyTimes = @[ @0, @0.28, @1 ];
+    squash.duration = 0.22;
+    [self.spriteLayer addAnimation:squash forKey:@"kyoLanding"];
 }
 
 - (void)setRunning:(BOOL)running {
@@ -453,7 +589,7 @@ static inline CGFloat KyoTokPetRand(void) {
 
 - (void)updateTimerState {
     BOOL enabled = [KyoTokSettings boolForKey:@"pet_enabled"];
-    BOOL shouldTick = self.running && enabled && !self.appInBackground && self.superview != nil;
+    BOOL shouldTick = self.running && enabled && !self.appInBackground && self.window != nil;
     if (shouldTick && !self.animTimer) {
         __weak typeof(self) weakSelf = self;
         self.animTimer = [NSTimer scheduledTimerWithTimeInterval:KYOTOK_PET_TICK_INTERVAL
@@ -471,8 +607,16 @@ static inline CGFloat KyoTokPetRand(void) {
         [self.animTimer invalidate];
         self.animTimer = nil;
     }
-    if (!shouldTick) {
-        [self stopFalling];
+    BOOL usesPhysics = shouldTick && self.mode == KyoTokPetModeOverlay && [KyoTokSettings boolForKey:@"pet_gravity"];
+    if (usesPhysics && !self.physicsLink) {
+        KyoTokPetDisplayLinkProxy *proxy = [KyoTokPetDisplayLinkProxy new];
+        proxy.target = self;
+        proxy.action = @selector(stepPhysics:);
+        self.physicsLink = [CADisplayLink displayLinkWithTarget:proxy selector:@selector(tick:)];
+        self.physicsLink.preferredFramesPerSecond = self.reduceMotion ? 30 : 60;
+        [self.physicsLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    } else if (!usesPhysics && self.physicsLink) {
+        [self stopPhysics];
     }
 }
 
@@ -482,20 +626,16 @@ static inline CGFloat KyoTokPetRand(void) {
         [changed isEqualToString:@"pet_id"] ||
         [changed isEqualToString:@"accent_color"] ||
         [changed isEqualToString:@"pet_gravity"] ||
+        [changed isEqualToString:@"__restore__"] ||
         [changed isEqualToString:@"__reset__"]) {
         [self refreshAppearance];
         if ([changed isEqualToString:@"pet_id"]) {
             [self enterHappyWithBounces:1 hearts:NO];
-        } else if ([changed isEqualToString:@"pet_gravity"]) {
-            if ([KyoTokSettings boolForKey:@"pet_gravity"]) {
-                [self startFallingWithVelocityX:0.0 velocityY:0.0];
-            } else {
-                [self stopFalling];
-            }
-        } else if ([changed isEqualToString:@"__reset__"]) {
-            [self stopFalling];
+        } else if ([changed isEqualToString:@"__reset__"] || [changed isEqualToString:@"__restore__"]) {
+            [self stopPhysics];
             self.positionInitialized = NO;
             [self placeInitialPosition];
+            [self updateTimerState];
         }
     }
 }
@@ -530,6 +670,11 @@ static inline CGFloat KyoTokPetRand(void) {
             [self performLittleHop];
         }
     }
+}
+
+- (void)handleMotionPreference {
+    self.reduceMotion = UIAccessibilityIsReduceMotionEnabled();
+    self.physicsLink.preferredFramesPerSecond = self.reduceMotion ? 30 : 60;
 }
 
 - (void)handleEnterBackground {
@@ -579,29 +724,22 @@ static inline CGFloat KyoTokPetRand(void) {
     self.lastInteractionTime = now;
 
     if (pan.state == UIGestureRecognizerStateBegan) {
-        [self stopFalling];
+        [self startFallingWithVelocityX:0.0 velocityY:0.0];
+        self.isFalling = NO;
         self.isDragging = YES;
         self.dragStartCenter = self.center;
         self.state = KyoTokPetStateDrag;
         UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
         [haptic impactOccurred];
         [UIView animateWithDuration:0.12 animations:^{
-            self.transform = CGAffineTransformMakeScale(1.08, 1.08);
+            self.transform = self.reduceMotion ? CGAffineTransformIdentity : CGAffineTransformMakeScale(1.08, 1.08);
             self.shadowLayer.opacity = 0.25f;
         }];
         [self updateSpriteFrameForNow:now];
     } else if (pan.state == UIGestureRecognizerStateChanged) {
         CGPoint t = [pan translationInView:parent];
-        CGFloat halfW = self.bounds.size.width * 0.5;
-        CGFloat halfH = self.bounds.size.height * 0.5;
-        UIEdgeInsets safe = parent.safeAreaInsets;
-        CGFloat minX = safe.left + halfW + 6.0;
-        CGFloat maxX = MAX(minX, parent.bounds.size.width - safe.right - halfW - 6.0);
-        CGFloat minY = safe.top + halfH + 46.0;
-        CGFloat maxY = MAX(minY, parent.bounds.size.height - safe.bottom - halfH - 48.0);
-        CGFloat nx = fmin(fmax(self.dragStartCenter.x + t.x, minX), maxX);
-        CGFloat ny = fmin(fmax(self.dragStartCenter.y + t.y, minY), maxY);
-        self.center = CGPointMake(nx, ny);
+        self.center = CGPointMake(self.dragStartCenter.x + t.x, self.dragStartCenter.y + t.y);
+        [self clampToSuperviewAnimated:NO];
         if (fabs(t.x) > 8.0) {
             CGPoint v = [pan velocityInView:parent];
             if (fabs(v.x) > 30.0) {
@@ -619,15 +757,11 @@ static inline CGFloat KyoTokPetRand(void) {
             self.transform = CGAffineTransformIdentity;
             self.shadowLayer.opacity = 1.0f;
         } completion:nil];
-        if ([KyoTokSettings boolForKey:@"pet_gravity"]) {
-            CGFloat halfH = self.bounds.size.height * 0.5;
-            UIEdgeInsets safe = parent.safeAreaInsets;
-            CGFloat floorY = MAX(safe.top + halfH + 54.0, parent.bounds.size.height - safe.bottom - halfH - 58.0);
-            if (self.center.y < floorY - 2.0 || releaseVel.y < -120.0) {
-                [self startFallingWithVelocityX:(releaseVel.x * 0.55) velocityY:(releaseVel.y * 0.45)];
-            } else {
-                [self saveNormalizedOverlayPosition];
-            }
+        if (self.physicsLink) {
+            self.nextSurfaceSample = 0.0;
+            BOOL fling = !self.reduceMotion && pan.state == UIGestureRecognizerStateEnded;
+            [self startFallingWithVelocityX:fling ? releaseVel.x * 0.55 : 0.0
+                                 velocityY:fling ? releaseVel.y * 0.45 : 0.0];
         } else {
             [self saveNormalizedOverlayPosition];
         }
@@ -663,6 +797,7 @@ static inline CGFloat KyoTokPetRand(void) {
 }
 
 - (void)performLittleHop {
+    if (self.reduceMotion) return;
     CABasicAnimation *hop = [CABasicAnimation animationWithKeyPath:@"position.y"];
     CGFloat base = self.spriteLayer.position.y;
     hop.fromValue = @(base);
@@ -683,6 +818,7 @@ static inline CGFloat KyoTokPetRand(void) {
     self.stateUntil = now + self.happyDuration + 0.12;
     [self updateSpriteFrameForNow:now];
 
+    if (self.reduceMotion) return;
     CAKeyframeAnimation *jump = [CAKeyframeAnimation animationWithKeyPath:@"position.y"];
     CGFloat base = self.spriteLayer.position.y;
     CGFloat amp = (self.mode == KyoTokPetModeBanner) ? 9.0 : 14.0;
@@ -798,7 +934,8 @@ static inline CGFloat KyoTokPetRand(void) {
         }
     }
 
-    if (self.state == KyoTokPetStateWalk && !self.isDragging && !self.isFalling) {
+    if (self.state == KyoTokPetStateWalk && !self.isDragging && !self.isFalling &&
+        !self.physicsLink && !self.reduceMotion) {
         CGFloat halfW = self.bounds.size.width * 0.5;
         CGFloat minX = 0.0;
         CGFloat maxX = 0.0;

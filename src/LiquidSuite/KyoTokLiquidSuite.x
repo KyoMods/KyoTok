@@ -1,5 +1,6 @@
 %config(generator=internal);
 #import "KyoTokLiquidSuitePrivate.h"
+#import "KyoTokPetSurfaces.h"
 
 %group AlwaysOnColorFlashHooks
 
@@ -204,12 +205,18 @@ static BOOL KyoTokIsOwnPublicAwemeFromCheckerModel(id model) {
 
 %group SuiteCommentsHooks
 %hook TTKCommentPanelViewController
+- (void)viewWillAppear:(BOOL)animated {
+    %orig(animated);
+    KyoTokPetNoteCommentPanel(self);
+}
 - (void)viewDidLayoutSubviews {
     %orig;
+    KyoTokPetNoteCommentPanel(self);
     KyoTokApplyGlassToSheetVC(self, @"lg_comments", 26.0);
 }
 - (void)viewDidAppear:(BOOL)animated {
     %orig(animated);
+    KyoTokPetNoteCommentPanel(self);
     KyoTokApplyGlassToSheetVC(self, @"lg_comments", 26.0);
 }
 %end

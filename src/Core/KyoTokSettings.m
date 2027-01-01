@@ -681,7 +681,7 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
             [KyoTokSettingItem itemWithID:@"pet_gravity"
                                 sectionID:@"appearance"
                                     title:@"Гравитация питомца"
-                                 subtitle:@"Падает вниз при отпускании"
+                                 subtitle:@"Падает и приземляется на текст и края панелей"
                                    symbol:@"arrow.down.to.line"
                              defaultValue:YES],
             [KyoTokSettingItem itemWithID:@"banner_snow"

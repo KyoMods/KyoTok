@@ -16,6 +16,7 @@ KyoTok_FILES := \
 	src/Core/KyoTokScreenTime.m \
 	src/Pet/KyoTokPetSprites.m \
 	src/Pet/KyoTokPet.m \
+	src/Pet/KyoTokPetSurfaces.m \
 	src/UI/KyoTokUIComponents.m \
 	src/UI/KyoTokSnowBanner.m \
 	src/UI/KyoTokPickers.m \

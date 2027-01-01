@@ -199,7 +199,7 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Питомец": @"Pixel Pet",
             @"Пиксельный спутник в ленте и баннере": @"Pixel companion in feed and banner",
             @"Гравитация питомца": @"Pet Gravity",
-            @"Падает вниз при отпускании": @"Falls and bounces when tossed",
+            @"Падает и приземляется на текст и края панелей": @"Falls and lands on text and panel edges",
             @"Снег на баннере": @"Banner Snow",
             @"Интерактивный снегопад и сугроб": @"Interactive snowfall and snowdrift",
             @"Защита OLED": @"OLED Dimming",
