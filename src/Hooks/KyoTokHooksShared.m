@@ -101,6 +101,15 @@ NSHashTable<AWEHotListDataController *> *KyoTokActiveDataControllers(void) {
     return table;
 }
 
+NSHashTable<id> *KyoTokActiveSecondaryFeedControllers(void) {
+    static NSHashTable<id> *table;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        table = [NSHashTable weakObjectsHashTable];
+    });
+    return table;
+}
+
 NSHashTable<TTVideoEngine *> *KyoTokActiveVideoEngines(void) {
     static NSHashTable<TTVideoEngine *> *table;
     static dispatch_once_t onceToken;
@@ -360,6 +369,15 @@ void KyoTokApplyLiveVisualSettings(void) {
 
 void KyoTokPerformFeedRefresh(BOOL fullNetworkRefresh, NSString *toastText) {
     for (AWEHotListDataController *dc in KyoTokWeakAll(KyoTokActiveDataControllers())) {
+        if ([dc respondsToSelector:@selector(dataSource)] && [dc respondsToSelector:@selector(setDataSource:)]) {
+            id current = [dc dataSource];
+            id filtered = KyoTokFilterFeedArray(current);
+            if (filtered && filtered != current) {
+                [dc setDataSource:filtered];
+            }
+        }
+    }
+    for (id dc in KyoTokWeakAll(KyoTokActiveSecondaryFeedControllers())) {
         if ([dc respondsToSelector:@selector(dataSource)] && [dc respondsToSelector:@selector(setDataSource:)]) {
             id current = [dc dataSource];
             id filtered = KyoTokFilterFeedArray(current);

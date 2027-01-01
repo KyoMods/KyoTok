@@ -51,8 +51,15 @@
 @interface AWEAwemeModel : NSObject
 - (BOOL)isAds;
 - (BOOL)isAdsOrPseudoAds;
+- (BOOL)isSoftAds;
+- (BOOL)hasAd;
+- (BOOL)isCPCAd;
+- (BOOL)isNoAccountAd;
+- (BOOL)isTTLiveTopview;
 - (id)adInfo;
 - (id)originAdInfo;
+- (id)adOrPseudoAdModel;
+- (NSString *)cidForAdsOrPseudoAds;
 - (BOOL)canAwesomeSplashShow;
 - (BOOL)isLive;
 - (NSInteger)awemeType;
@@ -85,6 +92,64 @@
 @end
 
 @interface BDASplashManager : NSObject
+@end
+
+@interface TTAdSplashUDPManager : NSObject
+@end
+
+@interface KyoTokTopviewPlayerPreloadManager : NSObject
+@end
+
+@interface AWEAwemeResponseModel : NSObject
+- (id)awemeList;
+- (void)setAwemeList:(id)awemeList;
+- (id)awesomeSplashList;
+- (void)setAwesomeSplashList:(id)list;
+- (BOOL)hasAd;
+- (void)setHasAd:(BOOL)hasAd;
+- (BOOL)isAdReloadingEnabled;
+@end
+
+@interface AWEAwemePreloadFeedManager : NSObject
+- (id)feedList;
+- (void)setFeedList:(id)feedList;
+@end
+
+@interface AWEConcernCardModel : NSObject
+- (AWEAwemeModel *)aweme;
+- (double)adLearnMoreViewHeight;
+- (double)adLabelViewHeight;
+@end
+
+@interface AWESmartFeedResponseModel : NSObject
+- (id)cardList;
+- (void)setCardList:(id)cardList;
+- (id)mappedAwemeList;
+@end
+
+@interface AWESmartFeedDataController : NSObject
+- (id)dataSource;
+- (void)setDataSource:(id)dataSource;
+@end
+
+@interface TTKFriendsFeedItemModel : NSObject
+- (AWEAwemeModel *)aweme;
+@end
+
+@interface TTKFriendsFeedResponseModel : NSObject
+- (id)items;
+- (void)setItems:(id)items;
+- (id)mappedAwemeList;
+@end
+
+@interface TTKFriendsFeedDataController : NSObject
+- (id)dataSource;
+- (void)setDataSource:(id)dataSource;
+@end
+
+@interface TTKFeedBaseDataController : NSObject
+- (id)dataSource;
+- (void)setDataSource:(id)dataSource;
 @end
 
 @interface AWEVideoModel : NSObject
@@ -1128,6 +1193,7 @@ FOUNDATION_EXTERN NSMapTable<id, id> *KyoTokElementModelMap(void);
 FOUNDATION_EXTERN NSMapTable<AWEFeedVideoButton *, NSNumber *> *KyoTokVideoButtonNumbers(void);
 FOUNDATION_EXTERN NSHashTable<AWENewFeedTableViewController *> *KyoTokActiveFeedTables(void);
 FOUNDATION_EXTERN NSHashTable<AWEHotListDataController *> *KyoTokActiveDataControllers(void);
+FOUNDATION_EXTERN NSHashTable<id> *KyoTokActiveSecondaryFeedControllers(void);
 FOUNDATION_EXTERN NSHashTable<TTVideoEngine *> *KyoTokActiveVideoEngines(void);
 FOUNDATION_EXTERN NSHashTable<TTKMediaVideoPlayerController *> *KyoTokActiveMediaControllers(void);
 FOUNDATION_EXTERN NSHashTable<TTKMediaPlayerRuntime *> *KyoTokActivePlayerRuntimes(void);

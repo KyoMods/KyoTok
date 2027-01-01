@@ -5,12 +5,40 @@ static CFTimeInterval KyoTokLastAutoScrollTime = 0.0;
 static BOOL KyoTokBypassLikeConfirm = NO;
 static BOOL KyoTokBypassFollowConfirm = NO;
 
-static BOOL KyoTokModelIsAd(id model) {
-    if (!model) return NO;
+static id KyoTokExtractAwemeFromFeedItem(id item) {
+    if (!item) return nil;
+    if ([item isKindOfClass:%c(AWEAwemeModel)]) {
+        return item;
+    }
+    if ([item respondsToSelector:@selector(aweme)]) {
+        id inner = [(AWEConcernCardModel *)item aweme];
+        if (inner) return inner;
+    }
+    return nil;
+}
+
+static BOOL KyoTokModelIsAd(id item) {
+    if (!item) return NO;
+    id model = KyoTokExtractAwemeFromFeedItem(item) ?: item;
     if ([model respondsToSelector:@selector(isAds)] && [model isAds]) {
         return YES;
     }
     if ([model respondsToSelector:@selector(isAdsOrPseudoAds)] && [model isAdsOrPseudoAds]) {
+        return YES;
+    }
+    if ([model respondsToSelector:@selector(isSoftAds)] && [model isSoftAds]) {
+        return YES;
+    }
+    if ([model respondsToSelector:@selector(hasAd)] && [model hasAd]) {
+        return YES;
+    }
+    if ([model respondsToSelector:@selector(isCPCAd)] && [model isCPCAd]) {
+        return YES;
+    }
+    if ([model respondsToSelector:@selector(isNoAccountAd)] && [model isNoAccountAd]) {
+        return YES;
+    }
+    if ([model respondsToSelector:@selector(isTTLiveTopview)] && [model isTTLiveTopview]) {
         return YES;
     }
     if ([model respondsToSelector:@selector(adInfo)] && [model adInfo] != nil) {
@@ -19,11 +47,24 @@ static BOOL KyoTokModelIsAd(id model) {
     if ([model respondsToSelector:@selector(originAdInfo)] && [model originAdInfo] != nil) {
         return YES;
     }
+    if ([model respondsToSelector:@selector(adOrPseudoAdModel)] && [model adOrPseudoAdModel] != nil) {
+        return YES;
+    }
+    if ([model respondsToSelector:@selector(cidForAdsOrPseudoAds)]) {
+        NSString *cid = [model cidForAdsOrPseudoAds];
+        if ([cid isKindOfClass:[NSString class]] && cid.length > 0 && ![cid isEqualToString:@"0"]) {
+            return YES;
+        }
+    }
+    if ([model respondsToSelector:@selector(canAwesomeSplashShow)] && [model canAwesomeSplashShow]) {
+        return YES;
+    }
     return NO;
 }
 
-static BOOL KyoTokModelIsLive(id model) {
-    if (!model) return NO;
+static BOOL KyoTokModelIsLive(id item) {
+    if (!item) return NO;
+    id model = KyoTokExtractAwemeFromFeedItem(item) ?: item;
     if ([model respondsToSelector:@selector(isLive)] && [model isLive]) {
         return YES;
     }
@@ -43,12 +84,23 @@ id KyoTokFilterFeedArray(id array) {
     if (source.count == 0) return array;
 
     NSMutableArray *filtered = [NSMutableArray arrayWithCapacity:source.count];
+    NSUInteger removedAds = 0;
     for (id item in source) {
-        if (blockAds && KyoTokModelIsAd(item)) continue;
+        if (blockAds && KyoTokModelIsAd(item)) {
+            removedAds++;
+            continue;
+        }
         if (blockLive && KyoTokModelIsLive(item)) continue;
         [filtered addObject:item];
     }
+    if (filtered.count == source.count) {
+        return array;
+    }
     if (filtered.count == 0) {
+        // Drop pure-ad cold-launch/TopView preload batches completely so the 1st ad never leaks.
+        if (blockAds && removedAds == source.count) {
+            return [array isKindOfClass:[NSMutableArray class]] ? [NSMutableArray array] : @[];
+        }
         return array;
     }
     if ([array isKindOfClass:[NSMutableArray class]]) {
@@ -495,6 +547,232 @@ void KyoTokRefreshActiveVideoButtons(void) {
     %orig(KyoTokFilterFeedArray(dataSource));
 }
 
+- (id)cacheHotList {
+    return KyoTokFilterFeedArray(%orig);
+}
+
+- (void)setCacheHotList:(id)list {
+    %orig(KyoTokFilterFeedArray(list));
+}
+
+- (void)handleResponseModel:(id)model pullSuccess:(BOOL)success {
+    if (model && [model respondsToSelector:@selector(awemeList)] && [model respondsToSelector:@selector(setAwemeList:)]) {
+        id list = [(AWEAwemeResponseModel *)model awemeList];
+        id filtered = KyoTokFilterFeedArray(list);
+        if (filtered != list) [(AWEAwemeResponseModel *)model setAwemeList:filtered];
+    }
+    if (model && [KyoTokSettings boolForKey:@"adblock"] &&
+        [model respondsToSelector:@selector(setAwesomeSplashList:)]) {
+        [(AWEAwemeResponseModel *)model setAwesomeSplashList:@[]];
+    }
+    %orig(model, success);
+}
+
+- (void)handleResponseModel:(id)model pullType:(NSInteger)pullType pullSuccess:(BOOL)success {
+    if (model && [model respondsToSelector:@selector(awemeList)] && [model respondsToSelector:@selector(setAwemeList:)]) {
+        id list = [(AWEAwemeResponseModel *)model awemeList];
+        id filtered = KyoTokFilterFeedArray(list);
+        if (filtered != list) [(AWEAwemeResponseModel *)model setAwemeList:filtered];
+    }
+    if (model && [KyoTokSettings boolForKey:@"adblock"] &&
+        [model respondsToSelector:@selector(setAwesomeSplashList:)]) {
+        [(AWEAwemeResponseModel *)model setAwesomeSplashList:@[]];
+    }
+    %orig(model, pullType, success);
+}
+
+- (void)p_handleClientCacheWhenDataCallBack:(id)cacheData {
+    if ([cacheData isKindOfClass:[NSArray class]]) {
+        %orig(KyoTokFilterFeedArray(cacheData));
+        return;
+    }
+    if (cacheData && [cacheData respondsToSelector:@selector(awemeList)] && [cacheData respondsToSelector:@selector(setAwemeList:)]) {
+        id list = [(AWEAwemeResponseModel *)cacheData awemeList];
+        id filtered = KyoTokFilterFeedArray(list);
+        if (filtered != list) [(AWEAwemeResponseModel *)cacheData setAwemeList:filtered];
+    }
+    %orig(cacheData);
+}
+
+%end
+
+%hook AWEAwemeResponseModel
+
+- (id)awemeList {
+    return KyoTokFilterFeedArray(%orig);
+}
+
+- (void)setAwemeList:(id)awemeList {
+    %orig(KyoTokFilterFeedArray(awemeList));
+}
+
+- (id)awesomeSplashList {
+    if ([KyoTokSettings boolForKey:@"adblock"]) {
+        return @[];
+    }
+    return %orig;
+}
+
+- (void)setAwesomeSplashList:(id)list {
+    if ([KyoTokSettings boolForKey:@"adblock"]) {
+        %orig(@[]);
+        return;
+    }
+    %orig(list);
+}
+
+- (BOOL)hasAd {
+    if ([KyoTokSettings boolForKey:@"adblock"]) {
+        return NO;
+    }
+    return %orig;
+}
+
+- (BOOL)isAdReloadingEnabled {
+    if ([KyoTokSettings boolForKey:@"adblock"]) {
+        return NO;
+    }
+    return %orig;
+}
+
+%end
+
+%hook AWEAwemePreloadFeedManager
+
+- (id)feedList {
+    return KyoTokFilterFeedArray(%orig);
+}
+
+- (void)setFeedList:(id)feedList {
+    %orig(KyoTokFilterFeedArray(feedList));
+}
+
+%end
+
+%hook AWESmartFeedResponseModel
+
+- (id)cardList {
+    return KyoTokFilterFeedArray(%orig);
+}
+
+- (void)setCardList:(id)cardList {
+    %orig(KyoTokFilterFeedArray(cardList));
+}
+
+- (id)mappedAwemeList {
+    return KyoTokFilterFeedArray(%orig);
+}
+
+%end
+
+%hook AWESmartFeedDataController
+
+- (void)handleResponseModel:(id)model {
+    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
+    if (model && [model respondsToSelector:@selector(cardList)] && [model respondsToSelector:@selector(setCardList:)]) {
+        id cards = [(AWESmartFeedResponseModel *)model cardList];
+        id filtered = KyoTokFilterFeedArray(cards);
+        if (filtered != cards) [(AWESmartFeedResponseModel *)model setCardList:filtered];
+    }
+    %orig(model);
+}
+
+- (void)applyLocalFollowFeedCacheIfNeeded:(id)cache clientCachedItems:(id)items params:(id)params completion:(id)completion {
+    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
+    %orig(KyoTokFilterFeedArray(cache), KyoTokFilterFeedArray(items), params, completion);
+}
+
+- (void)setDataSource:(id)dataSource {
+    if (dataSource != nil) {
+        KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
+    }
+    %orig(KyoTokFilterFeedArray(dataSource));
+}
+
+%end
+
+%hook TTKFriendsFeedResponseModel
+
+- (id)items {
+    return KyoTokFilterFeedArray(%orig);
+}
+
+- (void)setItems:(id)items {
+    %orig(KyoTokFilterFeedArray(items));
+}
+
+- (id)mappedAwemeList {
+    return KyoTokFilterFeedArray(%orig);
+}
+
+%end
+
+%hook TTKFriendsFeedDataController
+
+- (id)transferResponseToAwemeList:(id)response {
+    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
+    return KyoTokFilterFeedArray(%orig(response));
+}
+
+- (id)loadCacheListWithPullType:(NSInteger)pullType {
+    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
+    return KyoTokFilterFeedArray(%orig(pullType));
+}
+
+- (id)usableResponseForPreloadedResponse:(id)response {
+    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
+    id res = %orig(response);
+    if (res && [res respondsToSelector:@selector(items)] && [res respondsToSelector:@selector(setItems:)]) {
+        id list = [(TTKFriendsFeedResponseModel *)res items];
+        id filtered = KyoTokFilterFeedArray(list);
+        if (filtered != list) [(TTKFriendsFeedResponseModel *)res setItems:filtered];
+    }
+    return res;
+}
+
+- (void)setDataSource:(id)dataSource {
+    if (dataSource != nil) {
+        KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
+    }
+    %orig(KyoTokFilterFeedArray(dataSource));
+}
+
+%end
+
+%hook TTKFeedBaseDataController
+
+- (id)_refreshDataSourceWithArray:(id)array cleanRefresh:(BOOL)clean requestId:(id)reqId {
+    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
+    return %orig(KyoTokFilterFeedArray(array), clean, reqId);
+}
+
+- (void)awe_refreshDataSourceWithArray:(id)array cleanRefresh:(BOOL)clean requestId:(id)reqId {
+    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
+    %orig(KyoTokFilterFeedArray(array), clean, reqId);
+}
+
+- (id)_loadmoreDataSourceWithArray:(id)array requestId:(id)reqId {
+    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
+    return %orig(KyoTokFilterFeedArray(array), reqId);
+}
+
+- (id)filterDuplicatedDatasourceWithArray:(id)array requestId:(id)reqId didGetDuplicatedArray:(id)dupBlock {
+    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
+    return KyoTokFilterFeedArray(%orig(KyoTokFilterFeedArray(array), reqId, dupBlock));
+}
+
+- (id)transferAwemeListIfNeededWithArray:(id)array {
+    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
+    return KyoTokFilterFeedArray(%orig(KyoTokFilterFeedArray(array)));
+}
+
+- (void)setDataSource:(id)dataSource {
+    if (dataSource != nil) {
+        KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
+    }
+    %orig(KyoTokFilterFeedArray(dataSource));
+}
+
 %end
 
 %hook AWEAwesomeSplashManager
@@ -542,6 +820,75 @@ void KyoTokRefreshActiveVideoButtons(void) {
 - (void)showAwesomeSplash {
     if ([KyoTokSettings boolForKey:@"adblock"]) return;
     %orig;
+}
+
+- (void)processAwesomeSplashModel:(id)model {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return;
+    %orig(model);
+}
+
+- (void)prepareForAwesomeSplash {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return;
+    %orig;
+}
+
+- (void)preloadAwemeWithSplashID:(id)splashID {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return;
+    %orig(splashID);
+}
+
+- (void)pickedTopviewWithSplashID:(id)splashID {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return;
+    %orig(splashID);
+}
+
+- (id)getModelWithSplashID:(id)splashID {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return nil;
+    return %orig(splashID);
+}
+
+- (id)awesomeSplashList {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return @[];
+    return %orig;
+}
+
+- (BOOL)shouldSkipOpenScreen {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return YES;
+    return %orig;
+}
+
+- (BOOL)didPassClientCheckWithAd:(id)ad {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return NO;
+    return %orig(ad);
+}
+
+- (BOOL)didPassClientCheckWithoutModel {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return NO;
+    return %orig;
+}
+
+- (id)likelyShowBrandSafetySplashList {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return @[];
+    return %orig;
+}
+
+- (id)canShowBrandSafetyHotLaunch:(NSInteger)arg {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return nil;
+    return %orig(arg);
+}
+
+%end
+
+%hook TTAdSplashUDPManager
+
+- (BOOL)shouldShowAdWithUDPResult {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return NO;
+    return %orig;
+}
+
+- (BOOL)UDPDecideToShowSplash {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return NO;
+    return %orig;
 }
 
 %end
@@ -1427,7 +1774,39 @@ static void KyoTokFinishLikeHelper(TTKLikeAnimationHelper *helper, UIView *candi
 
 %end
 
+%group TopviewPreloadHooks
+
+%hook KyoTokTopviewPlayerPreloadManager
+
+- (BOOL)isTopviewPlayerPreloaded {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return NO;
+    return %orig;
+}
+
+- (id)preloadedAweme {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return nil;
+    return %orig;
+}
+
+- (void)preloadSplashPlay {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return;
+    %orig;
+}
+
+- (void)playPreloadPlayerWith:(id)arg {
+    if ([KyoTokSettings boolForKey:@"adblock"]) return;
+    %orig(arg);
+}
+
+%end
+
+%end
+
 
 void KyoTokInitFeedHooks(void) {
     %init(FeedHooks);
+    Class topviewPreloadCls = objc_getClass("_TtC18TikTokCommerceImpl27TopviewPlayerPreloadManager");
+    if (topviewPreloadCls) {
+        %init(TopviewPreloadHooks, KyoTokTopviewPlayerPreloadManager = topviewPreloadCls);
+    }
 }
