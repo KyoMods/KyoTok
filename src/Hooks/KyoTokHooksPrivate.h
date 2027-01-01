@@ -35,6 +35,7 @@
 @end
 
 @interface AWEUserModel : NSObject
+- (NSString *)secUserID;
 - (NSString *)userID;
 - (NSString *)uid;
 - (NSString *)nickname;
@@ -212,6 +213,8 @@
 - (NSString *)authorName;
 - (AWEURLModel *)playURL;
 - (NSString *)ownerId;
+- (NSString *)ownerSecUid;
+- (BOOL)isOriginal;
 - (BOOL)isOriginalSound;
 - (BOOL)isPGC;
 - (id)fullSongPlayURL;

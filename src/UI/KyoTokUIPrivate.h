@@ -141,6 +141,7 @@ FOUNDATION_EXTERN CGAffineTransform KyoTokAnchoredStartTransform(UIView *sourceV
 @end
 
 @interface KyoTokModalPicker : UIView
+@property (nonatomic, strong) NSLayoutConstraint *bodyHeightConstraint;
 @property (nonatomic, strong) UIControl *dimView;
 @property (nonatomic, strong) UIView *cardView;
 @property (nonatomic, weak) UIView *sourceView;

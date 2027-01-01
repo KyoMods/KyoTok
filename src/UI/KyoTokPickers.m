@@ -101,6 +101,7 @@
     NSLayoutConstraint *width = [card.widthAnchor constraintEqualToConstant:340.0];
     width.priority = UILayoutPriorityRequired - 1;
     NSLayoutConstraint *bodySize = [bodyView.heightAnchor constraintEqualToConstant:bodyHeight];
+    self.bodyHeightConstraint = bodySize;
     if (self.followsInterfaceStyle) bodySize.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
         [card.centerXAnchor constraintEqualToAnchor:centerX],
