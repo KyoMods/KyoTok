@@ -39,6 +39,7 @@ KyoTok_FILES := \
 	src/Hooks/KyoTokStreakVisualHooks.x \
 	src/Hooks/KyoTokSocialHooks.x \
 	src/Hooks/KyoTokMediaExport.m \
+	src/Hooks/KyoTokPrivacyLock.x \
 	src/Hooks/KyoTokAntiRevokeHooks.x \
 	src/Hooks/KyoTokLinkCleanerHooks.x \
 	src/Hooks/KyoTokCommentHooks.x \

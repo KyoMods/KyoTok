@@ -48,7 +48,7 @@
 - (AWEUserModel *)currentLoginUser;
 @end
 
-@class AWEVideoModel, AWEMusicModel, AWEPhotoAlbumModel;
+@class AWEVideoModel, AWEMusicModel, AWEPhotoAlbumModel, AWEURLModel;
 
 @interface AWEAwemeModel : NSObject
 - (BOOL)isAds;
@@ -90,6 +90,7 @@
 - (AWEVideoModel *)video;
 - (AWEMusicModel *)music;
 - (AWEMusicModel *)addedSoundMusicInfo;
+- (BOOL)musicIsMutedDueToCopyrightViolation;
 - (BOOL)isPhotoClip;
 - (AWEPhotoAlbumModel *)photoAlbum;
 - (NSArray *)images;
@@ -183,9 +184,24 @@
 - (double)durationS;
 - (NSNumber *)duration;
 - (NSNumber *)realDuration;
-- (id)playURL;
-- (id)downloadURL;
-- (id)h264URL;
+- (AWEURLModel *)playURL;
+- (AWEURLModel *)downloadURL;
+- (AWEURLModel *)downloadNoWatermarkURL;
+- (AWEURLModel *)h264URL;
+- (AWEURLModel *)h264DownloadURL;
+- (NSArray *)bitrateModels;
+- (NSArray *)SDRBitrateModels;
+- (NSNumber *)width;
+- (NSNumber *)height;
+@end
+
+@interface AWEVideoBSModel : NSObject
+- (AWEURLModel *)playAddr;
+- (NSString *)gearName;
+- (NSString *)fileID;
+- (NSInteger)bitrate;
+- (NSInteger)width;
+- (NSInteger)height;
 @end
 
 @interface AWEPhotoAlbumPhoto : NSObject
@@ -219,7 +235,10 @@
 - (NSString *)musicID;
 - (NSString *)musicName;
 - (NSString *)authorName;
-- (id)playURL;
+- (AWEURLModel *)playURL;
+- (NSString *)ownerId;
+- (BOOL)isOriginalSound;
+- (BOOL)isPGC;
 - (id)fullSongPlayURL;
 @end
 
@@ -266,6 +285,19 @@
 
 @interface AWEMediaDownloadOptions : NSObject
 - (BOOL)allowDownloadWithoutWatermark;
+- (AWEAwemeModel *)awemeModel;
+@end
+
+@interface AWEShareContext : NSObject
+- (AWEAwemeModel *)aweme;
+@end
+
+@interface AWEDownloadShareChannel : NSObject
+- (AWEMediaDownloadOptions *)downloadOptions;
+- (AWEShareContext *)context;
+@end
+
+@interface AWEDownloadPhotoAlbumShareChannel : AWEDownloadShareChannel
 @end
 
 @interface AWEMediaDownloadWatermarkStage : NSObject
@@ -839,6 +871,8 @@
 @end
 
 @interface AWEURLModel : NSObject
+- (double)imageWidth;
+- (double)imageHeight;
 - (NSArray<NSString *> *)originURLList;
 - (NSArray<NSString *> *)URLList;
 @end

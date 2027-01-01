@@ -554,8 +554,8 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                              defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"media_export"
                                 sectionID:@"download"
-                                    title:@"Экспорт медиа"
-                                 subtitle:@"Удерживайте диск музыки, чтобы открыть меню экспорта"
+                                    title:@"Меню скачивания"
+                                 subtitle:@"Выбирать качество, фото или звук при сохранении публикации"
                                    symbol:@"music.note.list"
                              defaultValue:YES],
 
@@ -731,7 +731,7 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
             [KyoTokSettingItem itemWithID:@"lock_settings_faceid"
                                 sectionID:@"system"
                                     title:@"Защита Face ID"
-                                 subtitle:@"Запрашивать биометрию или код-пароль для настроек KyoTok"
+                                 subtitle:@"Защищать Входящие, переписку и настройки KyoTok биометрией или кодом-паролем"
                                    symbol:@"faceid"
                              defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"block_force_update"

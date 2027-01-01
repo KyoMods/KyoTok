@@ -1,6 +1,6 @@
 #import <UIKit/UIKit.h>
 
-@class AWEAwemeModel;
+@class AWEDownloadShareChannel;
+typedef void (^KyoTokDownloadShareCompletion)(NSUInteger result, NSError *error);
 
-FOUNDATION_EXTERN void KyoTokPresentMediaExportMenuForAweme(AWEAwemeModel *aweme, UIView *source);
-FOUNDATION_EXTERN void KyoTokPresentLocalAudioPicker(UIViewController *presenter, UIView *source);
+FOUNDATION_EXTERN BOOL KyoTokInterceptDownloadShare(AWEDownloadShareChannel *channel, KyoTokDownloadShareCompletion completion);

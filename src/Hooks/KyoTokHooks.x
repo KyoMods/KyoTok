@@ -1,11 +1,13 @@
 %config(generator=internal);
 #import "KyoTokHooksPrivate.h"
 #import "KyoTokScreenTime.h"
+#import "KyoTokPrivacyLock.h"
 
 void KyoTokInitFeatureHooks(void) {
     KyoTokStartScreenTimeTracking();
     KyoTokInitFeedHooks();
     KyoTokInitTabBarHooks();
+    KyoTokInitPrivacyLock();
     KyoTokInitPlayerHooks();
     KyoTokInitSocialHooks();
     KyoTokInitAntiRevokeHooks();

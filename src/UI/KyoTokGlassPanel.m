@@ -1,8 +1,7 @@
 #import "KyoTokUIPrivate.h"
 #import "KyoTokHooksPrivate.h"
-#import "KyoTokMediaExport.h"
 #import "KyoTokScreenTime.h"
-#import <LocalAuthentication/LocalAuthentication.h>
+#import "KyoTokPrivacyLock.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 @interface KyoTokGlassPanel ()
@@ -425,22 +424,25 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
     } else if (!self.panelVisible && [KyoTokSettings boolForKey:@"lock_settings_faceid"]) {
         if (self.settingsAuthentication) return;
         LAContext *context = [LAContext new];
-        LAPolicy policy = LAPolicyDeviceOwnerAuthentication;
-        if ([context canEvaluatePolicy:policy error:NULL]) {
+        LAPolicy policy;
+        BOOL noDeviceCredential;
+        if (KyoTokAuthenticationPolicy(context, &policy, &noDeviceCredential)) {
             self.settingsAuthentication = context;
             __weak typeof(self) weakSelf = self;
             __weak LAContext *weakContext = context;
-            [context evaluatePolicy:policy localizedReason:KyoTokTr(@"Открыть настройки KyoTok") reply:^(BOOL success, NSError *error) {
+            [context evaluatePolicy:policy localizedReason:KyoTokTr(@"Открыть настройки KyoTok") reply:^(BOOL success, __unused NSError *error) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     KyoTokGlassPanel *panel = weakSelf;
                     LAContext *evaluated = weakContext;
                     if (!evaluated || panel.settingsAuthentication != evaluated) return;
                     panel.settingsAuthentication = nil;
-                    if (success || ([error.domain isEqualToString:LAErrorDomain] && error.code == LAErrorPasscodeNotSet)) {
-                        [panel applyVisibility:YES animated:animated];
-                    }
+                    if (success) [panel applyVisibility:YES animated:animated];
                 });
             }];
+            return;
+        }
+        if (!noDeviceCredential) {
+            [KyoTokGlassPanel showToast:KyoTokTr(@"Не удалось проверить устройство")];
             return;
         }
     }
@@ -451,6 +453,10 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
     if (![KyoTokSettings boolForKey:@"lock_settings_faceid"]) return;
     [self.window.rootViewController dismissViewControllerAnimated:NO completion:nil];
     [self setVisible:NO animated:NO];
+}
+
+- (void)hideLockedSettingsBeforeSnapshot:(NSNotification *)note {
+    if (self.panelVisible) [self closeLockedSettingsOnBackground:note];
 }
 
 - (void)applyVisibility:(BOOL)visible animated:(BOOL)animated {
@@ -569,6 +575,10 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
                                              object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(closeLockedSettingsOnBackground:)
                                                name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(hideLockedSettingsBeforeSnapshot:)
+                                               name:UIApplicationWillResignActiveNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(hideLockedSettingsBeforeSnapshot:)
+                                               name:UISceneWillDeactivateNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(handleScreenTimeChange:)
                                                name:KyoTokScreenTimeDidChangeNotification object:nil];
     return self;
@@ -647,10 +657,6 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
           [changed isEqualToString:@"hold_speed_enabled"]) && [self.activeSectionID isEqualToString:@"player"])) {
         [self rebuildContent];
     }
-}
-
-- (void)handleLocalAudioTap:(UIControl *)sender {
-    KyoTokPresentLocalAudioPicker(self.window.rootViewController, sender);
 }
 
 - (void)handleSettingsExportTap:(UIControl *)sender {

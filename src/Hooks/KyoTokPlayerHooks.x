@@ -2,23 +2,6 @@
 #import "KyoTokHooksPrivate.h"
 #import "KyoTokMediaExport.h"
 
-static const void *KyoTokMediaGestureKey = &KyoTokMediaGestureKey;
-static const void *KyoTokMediaPostKey = &KyoTokMediaPostKey;
-
-static void KyoTokInstallMediaGesture(AWEPlayInteractionMusicElement *element) {
-    AWEPlayInteractionMusicView *view = [element musicView];
-    UIView *button = [view musicButton];
-    UILongPressGestureRecognizer *previous = objc_getAssociatedObject(element, KyoTokMediaGestureKey);
-    if (!button || previous.view == button) return;
-    [previous.view removeGestureRecognizer:previous];
-    UILongPressGestureRecognizer *gesture = [[UILongPressGestureRecognizer alloc] initWithTarget:element
-                                                                                          action:@selector(kyotok_exportMedia:)];
-    gesture.minimumPressDuration = 0.55;
-    gesture.enabled = [KyoTokSettings boolForKey:@"media_export"];
-    [button addGestureRecognizer:gesture];
-    objc_setAssociatedObject(element, KyoTokMediaGestureKey, gesture, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
 static CFTimeInterval KyoTokLastUserSpeedSelectTime = 0.0;
 static volatile BOOL KyoTokAppIsBackgrounding = NO;
 static volatile BOOL KyoTokWasPlayingBeforeBackground = NO;
@@ -381,28 +364,18 @@ void KyoTokApplyLivePlaybackRate(void) {
 
 %group DownloadHooks
 
-%hook AWEPlayInteractionMusicElement
+%hook AWEDownloadShareChannel
 
-- (void)componentViewDidLoad {
-    %orig;
-    KyoTokInstallMediaGesture(self);
+- (void)shareWithCompletion:(KyoTokDownloadShareCompletion)completion {
+    if (!KyoTokInterceptDownloadShare(self, completion)) %orig(completion);
 }
 
-- (void)updateWithModel:(id)model {
-    %orig(model);
-    AWEAwemeModel *post = [model isKindOfClass:%c(AWEAwemeModel)] ? model : nil;
-    objc_setAssociatedObject(self, KyoTokMediaPostKey, post, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    KyoTokInstallMediaGesture(self);
-    UILongPressGestureRecognizer *gesture = objc_getAssociatedObject(self, KyoTokMediaGestureKey);
-    gesture.enabled = post && [KyoTokSettings boolForKey:@"media_export"];
-}
+%end
 
-%new
-- (void)kyotok_exportMedia:(UILongPressGestureRecognizer *)gesture {
-    if (gesture.state != UIGestureRecognizerStateBegan || !gesture.view.window ||
-        ![KyoTokSettings boolForKey:@"media_export"]) return;
-    AWEAwemeModel *post = objc_getAssociatedObject(self, KyoTokMediaPostKey);
-    if (post) KyoTokPresentMediaExportMenuForAweme(post, gesture.view);
+%hook AWEDownloadPhotoAlbumShareChannel
+
+- (void)shareWithCompletion:(KyoTokDownloadShareCompletion)completion {
+    if (!KyoTokInterceptDownloadShare(self, completion)) %orig(completion);
 }
 
 %end
