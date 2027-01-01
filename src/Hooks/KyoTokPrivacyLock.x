@@ -356,9 +356,13 @@ void KyoTokPrivacyTabSelectionDidChange(TTKTabBarController *controller) {
     }
 }
 
-static void KyoTokPrivacyTabSelectionChanged(UITabBarController *tabs, UIViewController *previous) {
+static void KyoTokPrivacyTabSelectionChanged(UITabBarController *tabs, id selectedTab, BOOL hasExplicitTab, UIViewController *previous) {
     KyoTokRememberPublicTab(tabs);
-    KyoTokSyncTabBarSelection((TTKTabBarController *)tabs, YES);
+    if (hasExplicitTab) {
+        KyoTokSyncTabBarSelectionForTab((TTKTabBarController *)tabs, selectedTab, YES);
+    } else {
+        KyoTokSyncTabBarSelection((TTKTabBarController *)tabs, YES);
+    }
     if (previous != tabs.selectedViewController) KyoTokRequestPrivacyAuthentication();
 }
 
@@ -371,7 +375,7 @@ static void KyoTokPrivacyTabSelectionChanged(UITabBarController *tabs, UIViewCon
     KyoTokRememberPublicTab(tabs);
     UIViewController *previous = tabs.selectedViewController;
     %orig(index);
-    KyoTokPrivacyTabSelectionChanged(tabs, previous);
+    KyoTokPrivacyTabSelectionChanged(tabs, nil, NO, previous);
 }
 
 - (void)setSelectedViewController:(UIViewController *)controller {
@@ -379,7 +383,7 @@ static void KyoTokPrivacyTabSelectionChanged(UITabBarController *tabs, UIViewCon
     KyoTokRememberPublicTab(tabs);
     UIViewController *previous = tabs.selectedViewController;
     %orig(controller);
-    KyoTokPrivacyTabSelectionChanged(tabs, previous);
+    KyoTokPrivacyTabSelectionChanged(tabs, nil, NO, previous);
 }
 
 - (void)updateTabStatusWithSelectedTab:(id)tab allowsRepeatSelect:(BOOL)repeat {
@@ -387,7 +391,7 @@ static void KyoTokPrivacyTabSelectionChanged(UITabBarController *tabs, UIViewCon
     KyoTokRememberPublicTab(tabs);
     UIViewController *previous = tabs.selectedViewController;
     %orig(tab, repeat);
-    KyoTokPrivacyTabSelectionChanged(tabs, previous);
+    KyoTokPrivacyTabSelectionChanged(tabs, tab, tab != nil, previous);
 }
 
 %end

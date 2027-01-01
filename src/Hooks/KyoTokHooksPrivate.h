@@ -1462,6 +1462,7 @@ FOUNDATION_EXTERN void KyoTokRefreshActiveVideoButtons(void);
 
 FOUNDATION_EXTERN void KyoTokApplyTabBarGlassToAll(BOOL animated);
 FOUNDATION_EXTERN void KyoTokSyncTabBarSelection(TTKTabBarController *controller, BOOL animated);
+FOUNDATION_EXTERN void KyoTokSyncTabBarSelectionForTab(TTKTabBarController *controller, id selectedTab, BOOL animated);
 
 FOUNDATION_EXTERN void KyoTokEnsureBackgroundAudioSession(void);
 FOUNDATION_EXTERN void KyoTokHandleAppWillResignActive(void);

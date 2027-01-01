@@ -13,8 +13,92 @@
 @property (nonatomic, getter=isInteractive) BOOL interactive;
 @end
 
+@protocol KyoTokTTKTabBarButtonDelegate <NSObject>
+@optional
+- (void)tabButtonDidClick:(id)button isBySlide:(BOOL)isBySlide;
+@end
+
+@protocol KyoTokTTKTabBarButtonInfo <NSObject>
+@optional
+- (NSInteger)currentStatus;
+- (NSInteger)status;
+- (NSInteger)type;
+- (UIViewController *)viewController;
+- (id<KyoTokTTKTabBarButtonDelegate>)actionDelegate;
+- (void)onTapWithSender:(id)sender;
+@end
+
+@protocol KyoTokTTKTabBarControllerInfo <NSObject>
+@optional
+- (NSArray<UIView *> *)buttons;
+- (UIView *)buttonForType:(NSInteger)type;
+@end
+
 static const void *KyoTokTabBarGlassStateKey = &KyoTokTabBarGlassStateKey;
 static BOOL KyoTokUpdatingTabBarGlassBg = NO;
+
+static inline Class KyoTokTTKTabBarClass(void) {
+    static Class cls = Nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cls = objc_getClass("TTKTabBar");
+    });
+    return cls;
+}
+
+static inline Class KyoTokTTKTabBarControllerClass(void) {
+    static Class cls = Nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cls = objc_getClass("TTKTabBarController");
+    });
+    return cls;
+}
+
+static inline Class KyoTokPlusButtonClass(void) {
+    static Class cls = Nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cls = objc_getClass("AWETabBarPlusButton");
+    });
+    return cls;
+}
+
+static BOOL KyoTokIsPlusButton(UIView *view) {
+    if (!view) return NO;
+    Class plusCls = KyoTokPlusButtonClass();
+    if (plusCls && [view isKindOfClass:plusCls]) return YES;
+    return [NSStringFromClass([view class]) isEqualToString:@"AWETabBarPlusButton"];
+}
+
+static BOOL KyoTokRectsClose(CGRect a, CGRect b, CGFloat tol) {
+    if (CGRectIsNull(a) || CGRectIsNull(b) || CGRectIsEmpty(a) || CGRectIsEmpty(b)) return NO;
+    return fabs(a.origin.x - b.origin.x) <= tol &&
+           fabs(a.origin.y - b.origin.y) <= tol &&
+           fabs(a.size.width - b.size.width) <= tol &&
+           fabs(a.size.height - b.size.height) <= tol;
+}
+
+static NSInteger KyoTokTabButtonStatus(UIView *btn) {
+    if (!btn || KyoTokIsPlusButton(btn)) return 0;
+    id<KyoTokTTKTabBarButtonInfo> info = (id<KyoTokTTKTabBarButtonInfo>)btn;
+    if ([btn respondsToSelector:@selector(currentStatus)]) {
+        return [info currentStatus];
+    }
+    if ([btn respondsToSelector:@selector(status)]) {
+        return [info status];
+    }
+    return 0;
+}
+
+static BOOL KyoTokTabButtonIsSelectedByStatus(UIView *btn) {
+    NSInteger st = KyoTokTabButtonStatus(btn);
+    return (st & ~1L) == 2L;
+}
+
+static BOOL KyoTokTabButtonIsNormalByStatus(UIView *btn) {
+    return KyoTokTabButtonStatus(btn) == 1L;
+}
 
 @interface KyoTokTabBarGlassState : NSObject <UIGestureRecognizerDelegate>
 @property (nonatomic, weak) TTKTabBar *tabBar;
@@ -28,6 +112,11 @@ static BOOL KyoTokUpdatingTabBarGlassBg = NO;
 @property (nonatomic, strong) NSHashTable<UIView *> *hiddenChromeViews;
 @property (nonatomic, strong) NSMapTable<UIView *, NSValue *> *savedButtonFrames;
 @property (nonatomic, weak) TTKTabBarController *controller;
+@property (nonatomic, weak) UIView *hintedButton;
+@property (nonatomic, assign) CFTimeInterval hintTimestamp;
+@property (nonatomic, assign) CFTimeInterval hintTTL;
+@property (nonatomic, assign) NSUInteger hintGeneration;
+@property (nonatomic, assign) BOOL reconcileScheduled;
 @property (nonatomic) CGRect pillTarget;
 @property (nonatomic, strong) UIColor *savedBackgroundColor;
 @property (nonatomic, assign) BOOL didModifyChrome;
@@ -36,26 +125,51 @@ static BOOL KyoTokUpdatingTabBarGlassBg = NO;
 @property (nonatomic, assign) BOOL isDraggingPill;
 @property (nonatomic, assign) NSInteger lastSelectedIndex;
 @property (nonatomic, assign) CGRect lastCapsuleFrame;
+@property (nonatomic, assign) CGFloat lastBarWidth;
 - (void)handlePillPan:(UIPanGestureRecognizer *)pan;
 @end
 
 static BOOL KyoTokTabBarGlassAllowed(void);
 static BOOL KyoTokViewIsTabButton(UIView *view);
 static void KyoTokApplyTabBarGlass(TTKTabBar *tabBar, BOOL animated);
+static KyoTokTabBarGlassState *KyoTokGetTabBarGlassState(TTKTabBar *tabBar, BOOL create);
+static void KyoTokRecordButtonHint(TTKTabBar *tabBar, KyoTokTabBarGlassState *state, UIView *button, NSTimeInterval ttl);
+static void KyoTokClearButtonHint(KyoTokTabBarGlassState *state);
+static void KyoTokScheduleReconcile(TTKTabBar *tabBar, KyoTokTabBarGlassState *state, BOOL animated);
+static BOOL KyoTokControllerOwnsBar(TTKTabBarController *controller, TTKTabBar *bar);
+static NSArray<TTKTabBar *> *KyoTokAllBarsForController(TTKTabBarController *controller);
 
 static NSArray<UIView *> *KyoTokSortedVisibleTabButtons(TTKTabBar *tabBar, KyoTokTabBarGlassState *state) {
     NSMutableArray<UIView *> *buttons = [NSMutableArray array];
+    NSMutableArray<UIView *> *nativeOrder = [NSMutableArray array];
+    if ([tabBar respondsToSelector:@selector(buttons)]) {
+        NSArray<UIView *> *raw = [tabBar buttons];
+        if ([raw isKindOfClass:[NSArray class]]) {
+            for (id obj in raw) {
+                if ([obj isKindOfClass:[UIView class]]) {
+                    [nativeOrder addObject:(UIView *)obj];
+                }
+            }
+        }
+    }
     for (UIView *sub in tabBar.subviews) {
         if (sub == state.shadowHost || sub == state.glassView) continue;
-        if (KyoTokViewIsTabButton(sub) && !sub.hidden && sub.alpha > 0.01 && CGRectGetWidth(sub.frame) > 10.0) {
+        BOOL isButton = KyoTokViewIsTabButton(sub) || ([nativeOrder indexOfObjectIdenticalTo:sub] != NSNotFound);
+        if (isButton && !sub.hidden && sub.alpha > 0.01 && CGRectGetWidth(sub.frame) > 10.0) {
             [buttons addObject:sub];
         }
     }
     [buttons sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
         CGFloat ax = CGRectGetMinX(a.frame);
         CGFloat bx = CGRectGetMinX(b.frame);
-        if (ax < bx) return NSOrderedAscending;
-        if (ax > bx) return NSOrderedDescending;
+        if (fabs(ax - bx) > 0.5) {
+            return (ax < bx) ? NSOrderedAscending : NSOrderedDescending;
+        }
+        NSUInteger ia = [nativeOrder indexOfObjectIdenticalTo:a];
+        NSUInteger ib = [nativeOrder indexOfObjectIdenticalTo:b];
+        if (ia != NSNotFound && ib != NSNotFound && ia != ib) {
+            return (ia < ib) ? NSOrderedAscending : NSOrderedDescending;
+        }
         return NSOrderedSame;
     }];
     return buttons;
@@ -69,8 +183,7 @@ static NSInteger KyoTokNearestSelectableTabIndex(NSArray<UIView *> *buttons,
     NSInteger bestIdx = -1;
     CGFloat bestDist = CGFLOAT_MAX;
     for (NSUInteger i = 0; i < buttons.count; i++) {
-        NSString *clsName = NSStringFromClass([buttons[i] class]);
-        if ([clsName isEqualToString:@"AWETabBarPlusButton"]) continue;
+        if (KyoTokIsPlusButton(buttons[i])) continue;
         CGFloat center = ((CGFloat)i + 0.5) * slotW;
         CGFloat dist = fabs(center - targetCenterXInGlass);
         if (dist < bestDist) {
@@ -79,6 +192,25 @@ static NSInteger KyoTokNearestSelectableTabIndex(NSArray<UIView *> *buttons,
         }
     }
     return bestIdx;
+}
+
+static void KyoTokTriggerTabButtonTap(UIView *targetBtn) {
+    if (!targetBtn || KyoTokIsPlusButton(targetBtn)) return;
+    id<KyoTokTTKTabBarButtonInfo> info = (id<KyoTokTTKTabBarButtonInfo>)targetBtn;
+    if ([targetBtn respondsToSelector:@selector(actionDelegate)]) {
+        id<KyoTokTTKTabBarButtonDelegate> delegate = [info actionDelegate];
+        if (delegate && [delegate respondsToSelector:@selector(tabButtonDidClick:isBySlide:)]) {
+            [delegate tabButtonDidClick:targetBtn isBySlide:YES];
+            return;
+        }
+    }
+    if ([targetBtn respondsToSelector:@selector(onTapWithSender:)]) {
+        [info onTapWithSender:nil];
+        return;
+    }
+    if ([targetBtn isKindOfClass:[UIControl class]]) {
+        [(UIControl *)targetBtn sendActionsForControlEvents:UIControlEventTouchUpInside];
+    }
 }
 
 @implementation KyoTokTabBarGlassState
@@ -183,12 +315,16 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
             targetIdx = MAX(0, MIN((NSInteger)buttons.count - 1, self.lastSelectedIndex));
         }
         UIView *targetBtn = buttons[(NSUInteger)targetIdx];
+        NSInteger prevIdx = self.lastSelectedIndex;
         self.isDraggingPill = NO;
         // Reconcile against the accepted tab even if TikTok rejects the tap.
         self.pillTarget = CGRectNull;
-        if (pan.state == UIGestureRecognizerStateEnded && targetIdx != self.lastSelectedIndex &&
-            [targetBtn isKindOfClass:UIControl.class]) {
-            [(UIControl *)targetBtn sendActionsForControlEvents:UIControlEventTouchUpInside];
+        if (pan.state == UIGestureRecognizerStateEnded && targetIdx != prevIdx) {
+            KyoTokRecordButtonHint(tb, self, targetBtn, 0.35);
+            KyoTokTriggerTabButtonTap(targetBtn);
+            KyoTokScheduleReconcile(tb, self, YES);
+        } else if (pan.state != UIGestureRecognizerStateEnded) {
+            KyoTokClearButtonHint(self);
         }
         KyoTokApplyTabBarGlass(tb, YES);
     }
@@ -207,12 +343,14 @@ static BOOL KyoTokTabBarGlassAllowed(void) {
            ![KyoTokSettings boolForKey:@"tabbar_matte_blur"];
 }
 
-// Detected directly from TikTok 48.2.0's live TTKTabBarAnimationContentView hierarchy:
-// unselected icon image sits at index 0 (alpha=1->0) and selected icon at index 1 (alpha=0->1).
+// Detected directly from TikTok 48.3.0's live TTKTabBarButton status and icon hierarchy.
+// TTKTabBarButton uses currentStatus/status (1=normal, 2=selected, 3=repeat-selected),
+// not UIControl.isSelected.
 static BOOL KyoTokTabButtonAppearsSelected(UIView *btn) {
-    if (!btn) return NO;
-    NSString *clsName = NSStringFromClass([btn class]);
-    if ([clsName isEqualToString:@"AWETabBarPlusButton"]) return NO;
+    if (!btn || KyoTokIsPlusButton(btn)) return NO;
+    if (KyoTokTabButtonIsSelectedByStatus(btn)) {
+        return YES;
+    }
     if ([btn respondsToSelector:@selector(isSelected)] && [(UIControl *)btn isSelected]) {
         return YES;
     }
@@ -289,41 +427,175 @@ static BOOL KyoTokViewIsTabButton(UIView *view) {
            [clsName hasSuffix:@"TabBarButton"];
 }
 
+static void KyoTokClearButtonHint(KyoTokTabBarGlassState *state) {
+    if (!state) return;
+    state.hintedButton = nil;
+    state.hintTimestamp = 0.0;
+    state.hintTTL = 0.0;
+    state.hintGeneration++;
+}
+
+static void KyoTokRecordButtonHint(TTKTabBar *tabBar, KyoTokTabBarGlassState *state, UIView *button, NSTimeInterval ttl) {
+    if (!state) return;
+    if (!button || KyoTokIsPlusButton(button)) {
+        KyoTokClearButtonHint(state);
+        return;
+    }
+    NSUInteger gen = ++state.hintGeneration;
+    state.hintedButton = button;
+    state.hintTimestamp = CACurrentMediaTime();
+    state.hintTTL = ttl;
+    if (ttl > 0.0 && tabBar) {
+        __weak TTKTabBar *weakTB = tabBar;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((ttl + 0.04) * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            TTKTabBar *strongTB = weakTB;
+            if (!strongTB) return;
+            KyoTokTabBarGlassState *st = objc_getAssociatedObject(strongTB, KyoTokTabBarGlassStateKey);
+            if (!st || st.hintGeneration != gen) return;
+            st.hintedButton = nil;
+            st.hintTimestamp = 0.0;
+            st.hintTTL = 0.0;
+            KyoTokApplyTabBarGlass(strongTB, YES);
+        });
+    }
+}
+
+static void KyoTokScheduleReconcile(TTKTabBar *tabBar, KyoTokTabBarGlassState *state, BOOL animated) {
+    if (!tabBar || !state || state.reconcileScheduled) return;
+    state.reconcileScheduled = YES;
+    __weak TTKTabBar *weakTB = tabBar;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        TTKTabBar *strongTB = weakTB;
+        if (!strongTB) return;
+        KyoTokTabBarGlassState *st = objc_getAssociatedObject(strongTB, KyoTokTabBarGlassStateKey);
+        if (!st) return;
+        st.reconcileScheduled = NO;
+        KyoTokApplyTabBarGlass(strongTB, animated);
+    });
+}
+
+static TTKTabBar *KyoTokMainTabBarForController(TTKTabBarController *controller) {
+    if (!controller) return nil;
+    Ivar ivar = class_getInstanceVariable([controller class], "mainTabBar");
+    if (!ivar) return nil;
+    const char *enc = ivar_getTypeEncoding(ivar);
+    if (enc && enc[0] != '@' && enc[0] != '\0') return nil;
+    id raw = object_getIvar(controller, ivar);
+    Class barClass = KyoTokTTKTabBarClass();
+    return (barClass && [raw isKindOfClass:barClass]) ? (TTKTabBar *)raw : nil;
+}
+
+static NSArray<TTKTabBar *> *KyoTokAllBarsForController(TTKTabBarController *controller) {
+    if (!controller) return @[];
+    Class barClass = KyoTokTTKTabBarClass();
+    if (!barClass) return @[];
+    NSMutableArray<TTKTabBar *> *result = [NSMutableArray array];
+    id candidates[3] = {
+        controller.tabBar,
+        controller.visualTabBar,
+        KyoTokMainTabBarForController(controller)
+    };
+    for (int i = 0; i < 3; i++) {
+        id bar = candidates[i];
+        if ([bar isKindOfClass:barClass] && [result indexOfObjectIdenticalTo:(TTKTabBar *)bar] == NSNotFound) {
+            [result addObject:(TTKTabBar *)bar];
+        }
+    }
+    return result;
+}
+
+static BOOL KyoTokControllerOwnsBar(TTKTabBarController *controller, TTKTabBar *bar) {
+    if (!controller || !bar) return NO;
+    return [KyoTokAllBarsForController(controller) indexOfObjectIdenticalTo:bar] != NSNotFound;
+}
+
 static TTKTabBarController *KyoTokTabControllerForBar(TTKTabBar *bar, KyoTokTabBarGlassState *state) {
-    if (state.controller) return state.controller;
-    Class cls = objc_getClass("TTKTabBarController");
-    for (UIResponder *responder = bar.nextResponder; responder; responder = responder.nextResponder) {
-        if ([responder isKindOfClass:cls]) {
-            state.controller = (TTKTabBarController *)responder;
-            return state.controller;
+    if (state.controller && KyoTokControllerOwnsBar(state.controller, bar)) {
+        return state.controller;
+    }
+    Class cls = KyoTokTTKTabBarControllerClass();
+    if (cls) {
+        for (UIResponder *responder = bar.nextResponder; responder; responder = responder.nextResponder) {
+            if ([responder isKindOfClass:cls]) {
+                state.controller = (TTKTabBarController *)responder;
+                return state.controller;
+            }
+        }
+    }
+    for (TTKTabBarController *candidate in KyoTokWeakAll(KyoTokActiveTabBarControllers())) {
+        if (KyoTokControllerOwnsBar(candidate, bar)) {
+            state.controller = candidate;
+            return candidate;
         }
     }
     return nil;
 }
 
-static UIView *KyoTokSelectedTabButton(TTKTabBarController *controller, NSArray<UIView *> *buttons) {
+static UIView *KyoTokTabButtonForControllerSelection(TTKTabBarController *controller, NSArray<UIView *> *buttons) {
+    if (!controller || buttons.count == 0) return nil;
     UITabBarController *tabs = (UITabBarController *)controller;
     UIViewController *selected = tabs.selectedViewController;
     if (selected) {
         for (UIView *button in buttons) {
-            if (![button respondsToSelector:@selector(viewController)] ||
-                [button isKindOfClass:objc_getClass("AWETabBarPlusButton")]) continue;
-            if ([(TTKTabBarButton *)button viewController] == selected) return button;
+            if (KyoTokIsPlusButton(button) || ![button respondsToSelector:@selector(viewController)]) continue;
+            if ([(id<KyoTokTTKTabBarButtonInfo>)button viewController] == selected) return button;
         }
     }
     NSInteger index = controller.selectedIndex;
-    if (index >= 0 && (NSUInteger)index < tabs.viewControllers.count) {
+    NSUInteger maxCount = tabs.viewControllers.count;
+    if ([controller respondsToSelector:@selector(buttons)]) {
+        NSArray<UIView *> *ctrlButtons = [(id<KyoTokTTKTabBarControllerInfo>)controller buttons];
+        if ([ctrlButtons isKindOfClass:[NSArray class]] && ctrlButtons.count > maxCount) {
+            maxCount = ctrlButtons.count;
+        }
+    }
+    if (index >= 0 && (NSUInteger)index < maxCount) {
         UIView *button = [controller buttonForIndex:index];
-        if ([buttons containsObject:button] && ![button isKindOfClass:objc_getClass("AWETabBarPlusButton")]) {
+        if (button && !KyoTokIsPlusButton(button) && [buttons indexOfObjectIdenticalTo:button] != NSNotFound) {
             return button;
         }
     }
-    if (controller) {
-        NSInteger type = controller.selectedButtonType;
-        for (UIView *button in buttons) {
-            if ([button respondsToSelector:@selector(type)] && [(TTKTabBarButton *)button type] == type &&
-                ![button isKindOfClass:objc_getClass("AWETabBarPlusButton")]) return button;
+    NSInteger type = controller.selectedButtonType;
+    for (UIView *button in buttons) {
+        if (KyoTokIsPlusButton(button) || ![button respondsToSelector:@selector(type)]) continue;
+        if ([(id<KyoTokTTKTabBarButtonInfo>)button type] == type) return button;
+    }
+    return nil;
+}
+
+static UIView *KyoTokSelectedTabButton(TTKTabBarController *controller,
+                                       NSArray<UIView *> *buttons,
+                                       KyoTokTabBarGlassState *state) {
+    if (state.hintedButton) {
+        UIView *hint = state.hintedButton;
+        BOOL fresh = (CACurrentMediaTime() - state.hintTimestamp) <= state.hintTTL;
+        if (fresh && !KyoTokIsPlusButton(hint) && [buttons indexOfObjectIdenticalTo:hint] != NSNotFound) {
+            return hint;
         }
+        KyoTokClearButtonHint(state);
+    }
+
+    UIView *controllerBtn = KyoTokTabButtonForControllerSelection(controller, buttons);
+    UIView *uniqueStatusBtn = nil;
+    NSUInteger statusMatchCount = 0;
+    for (UIView *button in buttons) {
+        if (KyoTokTabButtonIsSelectedByStatus(button)) {
+            statusMatchCount++;
+            uniqueStatusBtn = button;
+        }
+    }
+    if (statusMatchCount == 1) {
+        if (!controllerBtn || controllerBtn == uniqueStatusBtn || KyoTokTabButtonIsNormalByStatus(controllerBtn)) {
+            return uniqueStatusBtn;
+        }
+        return controllerBtn;
+    }
+    if (statusMatchCount > 1 && controllerBtn && KyoTokTabButtonIsSelectedByStatus(controllerBtn)) {
+        return controllerBtn;
+    }
+    if (controllerBtn) {
+        return controllerBtn;
     }
     for (UIView *button in buttons) {
         if (KyoTokTabButtonAppearsSelected(button)) return button;
@@ -334,6 +606,7 @@ static UIView *KyoTokSelectedTabButton(TTKTabBarController *controller, NSArray<
 static void KyoTokResetPillMotion(KyoTokTabBarGlassState *state) {
     [state.pillAnimator stopAnimation:YES];
     state.pillAnimator = nil;
+    KyoTokClearButtonHint(state);
     state.isDraggingPill = NO;
     state.hasPlacedPill = NO;
     state.lastSelectedIndex = -1;
@@ -425,7 +698,7 @@ static void KyoTokApplyTabBarGlass(TTKTabBar *tabBar, BOOL animated) {
     }
 
     TTKTabBarController *controller = KyoTokTabControllerForBar(tabBar, state);
-    UIView *selectedButton = KyoTokSelectedTabButton(controller, buttons);
+    UIView *selectedButton = KyoTokSelectedTabButton(controller, buttons, state);
     NSInteger selectedIndex = selectedButton ? (NSInteger)[buttons indexOfObjectIdenticalTo:selectedButton] : -1;
 
     if (!state.didModifyChrome) {
@@ -437,6 +710,13 @@ static void KyoTokApplyTabBarGlass(TTKTabBar *tabBar, BOOL animated) {
     tabBar.backgroundColor = [UIColor clearColor];
     KyoTokUpdatingTabBarGlassBg = NO;
     tabBar.clipsToBounds = NO;
+
+    // Reset cached original frames when the bar width changes (rotation / Split View)
+    // so capsule geometry stays accurate rather than pinned to the previous orientation.
+    if (state.lastBarWidth > 1.0 && fabs(state.lastBarWidth - barW) > 1.0) {
+        [state.savedButtonFrames removeAllObjects];
+    }
+    state.lastBarWidth = barW;
 
     // Save original frames before distributing buttons evenly inside the floating capsule.
     for (UIView *btn in buttons) {
@@ -469,7 +749,7 @@ static void KyoTokApplyTabBarGlass(TTKTabBar *tabBar, BOOL animated) {
             UIView *btn = buttons[i];
             NSValue *origVal = [state.savedButtonFrames objectForKey:btn];
             CGSize origSize = origVal ? origVal.CGRectValue.size : btn.frame.size;
-            BOOL isPlus = [NSStringFromClass([btn class]) isEqualToString:@"AWETabBarPlusButton"];
+            BOOL isPlus = KyoTokIsPlusButton(btn);
             CGFloat slotCenterX = capsuleFrame.origin.x + ((CGFloat)i + 0.5) * slotW;
             CGFloat targetX = slotCenterX - origSize.width * 0.5;
             // Regular TTKTabBarButton visible content spans y=12.5..49 (optical center=30.75);
@@ -566,8 +846,9 @@ static void KyoTokApplyTabBarGlass(TTKTabBar *tabBar, BOOL animated) {
         : (capsuleFrame.size.height * 0.5);
 
     state.shadowHost.hidden = !shadowOn;
-    if (!state.isDraggingPill && CGAffineTransformIsIdentity(state.shadowHost.transform)) {
-        state.shadowHost.frame = capsuleFrame;
+    if (!state.isDraggingPill) {
+        state.shadowHost.bounds = CGRectMake(0.0, 0.0, capsuleFrame.size.width, capsuleFrame.size.height);
+        state.shadowHost.center = CGPointMake(CGRectGetMidX(capsuleFrame), CGRectGetMidY(capsuleFrame));
         if (shadowOn) {
             state.shadowHost.layer.shadowPath =
                 [UIBezierPath bezierPathWithRoundedRect:state.shadowHost.bounds cornerRadius:radius].CGPath;
@@ -575,8 +856,9 @@ static void KyoTokApplyTabBarGlass(TTKTabBar *tabBar, BOOL animated) {
     }
 
     state.glassView.hidden = NO;
-    if (!state.isDraggingPill && CGAffineTransformIsIdentity(state.glassView.transform)) {
-        state.glassView.frame = capsuleFrame;
+    if (!state.isDraggingPill) {
+        state.glassView.bounds = CGRectMake(0.0, 0.0, capsuleFrame.size.width, capsuleFrame.size.height);
+        state.glassView.center = CGPointMake(CGRectGetMidX(capsuleFrame), CGRectGetMidY(capsuleFrame));
     }
     state.glassView.layer.cornerRadius = radius;
     UIUserInterfaceStyle uiStyle = UIUserInterfaceStyleUnspecified;
@@ -594,16 +876,27 @@ static void KyoTokApplyTabBarGlass(TTKTabBar *tabBar, BOOL animated) {
         state.tintView.hidden = YES;
     }
 
+    if (state.pillView.superview != state.glassView.contentView) {
+        [state.glassView.contentView addSubview:state.pillView];
+    } else if (state.glassView.contentView.subviews.lastObject != state.pillView) {
+        [state.glassView.contentView bringSubviewToFront:state.pillView];
+    }
+
     state.pillView.hidden = !(pillOn && selectedIndex >= 0);
     if (state.isDraggingPill) return;
     if (state.pillView.hidden) {
         KyoTokResetPillMotion(state);
         return;
     }
-    CGFloat slotW = capsuleFrame.size.width / buttons.count;
+    state.pillView.alpha = 1.0;
+
+    CGFloat slotW = capsuleFrame.size.width / (CGFloat)buttons.count;
     CGFloat pillW = MAX(32.0, slotW - 8.0);
     CGFloat pillH = MAX(32.0, capsuleFrame.size.height - 8.0);
-    CGFloat targetCX = ((CGFloat)selectedIndex + 0.5) * slotW;
+    CGFloat minCX = 4.0 + pillW * 0.5;
+    CGFloat maxCX = capsuleFrame.size.width - 4.0 - pillW * 0.5;
+    CGFloat rawCX = CGRectGetMidX(selectedButton.frame) - capsuleFrame.origin.x;
+    CGFloat targetCX = MAX(minCX, MIN(maxCX, rawCX));
     CGRect target = CGRectMake(targetCX - pillW * 0.5, (capsuleFrame.size.height - pillH) * 0.5, pillW, pillH);
     state.pillView.layer.cornerRadius = MAX(8.0, radius - 4.0);
     state.pillView.backgroundColor = lightMode
@@ -611,22 +904,47 @@ static void KyoTokApplyTabBarGlass(TTKTabBar *tabBar, BOOL animated) {
         : [UIColor colorWithWhite:1.0 alpha:pillAlpha];
     state.pillView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:lightMode ? 0.28 : 0.14].CGColor;
 
-    BOOL targetChanged = !CGRectEqualToRect(state.pillTarget, target);
-    if (state.hasPlacedPill && !targetChanged) return;
+    BOOL targetMatches = KyoTokRectsClose(state.pillTarget, target, 0.5);
     BOOL selectionChanged = state.lastSelectedIndex != selectedIndex;
+    if (state.hasPlacedPill && targetMatches && !selectionChanged) {
+        if (state.pillAnimator) return;
+        BOOL geometryMatches =
+            fabs(state.pillView.center.x - CGRectGetMidX(target)) <= 0.5 &&
+            fabs(state.pillView.center.y - CGRectGetMidY(target)) <= 0.5 &&
+            fabs(CGRectGetWidth(state.pillView.bounds) - pillW) <= 0.5 &&
+            fabs(CGRectGetHeight(state.pillView.bounds) - pillH) <= 0.5 &&
+            CGAffineTransformIsIdentity(state.pillView.transform) &&
+            CGAffineTransformIsIdentity(state.glassView.transform) &&
+            CGAffineTransformIsIdentity(state.shadowHost.transform);
+        if (geometryMatches) return;
+    }
+
     BOOL shouldAnimate = state.hasPlacedPill && (animated || selectionChanged) && !UIAccessibilityIsReduceMotionEnabled();
     state.hasPlacedPill = YES;
     state.pillTarget = target;
     state.lastSelectedIndex = selectedIndex;
 
     if (state.pillAnimator) {
-        CALayer *presentation = state.pillView.layer.presentationLayer;
-        CGPoint center = presentation ? presentation.position : state.pillView.center;
-        CGRect bounds = presentation ? presentation.bounds : state.pillView.bounds;
+        CALayer *pillPres = state.pillView.layer.presentationLayer;
+        CGPoint pillCenter = pillPres ? pillPres.position : state.pillView.center;
+        CGRect pillBounds = (pillPres && !CGRectIsEmpty(pillPres.bounds)) ? pillPres.bounds : state.pillView.bounds;
+        CATransform3D pillT = pillPres ? pillPres.transform : state.pillView.layer.transform;
+        CALayer *glassPres = state.glassView.layer.presentationLayer;
+        CATransform3D glassT = glassPres ? glassPres.transform : state.glassView.layer.transform;
+        CALayer *shadowPres = state.shadowHost.layer.presentationLayer;
+        CATransform3D shadowT = shadowPres ? shadowPres.transform : state.shadowHost.layer.transform;
         [state.pillAnimator stopAnimation:YES];
         state.pillAnimator = nil;
-        state.pillView.center = center;
-        state.pillView.bounds = bounds;
+        UIView *p = state.pillView;
+        UIView *g = state.glassView;
+        UIView *s = state.shadowHost;
+        [UIView performWithoutAnimation:^{
+            p.layer.transform = pillT;
+            p.bounds = pillBounds;
+            p.center = pillCenter;
+            g.layer.transform = glassT;
+            s.layer.transform = shadowT;
+        }];
     }
     UIView *pill = state.pillView;
     UIView *glass = state.glassView;
@@ -647,8 +965,12 @@ static void KyoTokApplyTabBarGlass(TTKTabBar *tabBar, BOOL animated) {
                                                                           dampingRatio:0.82
                                                                             animations:placePill];
     __weak KyoTokTabBarGlassState *weakState = state;
+    __weak UIViewPropertyAnimator *weakAnimator = animator;
     [animator addCompletion:^(__unused UIViewAnimatingPosition position) {
-        weakState.pillAnimator = nil;
+        KyoTokTabBarGlassState *strongState = weakState;
+        if (strongState && strongState.pillAnimator == weakAnimator) {
+            strongState.pillAnimator = nil;
+        }
     }];
     state.pillAnimator = animator;
     [animator startAnimation];
@@ -660,21 +982,33 @@ void KyoTokApplyTabBarGlassToAll(BOOL animated) {
     }
 }
 
-
-void KyoTokSyncTabBarSelection(TTKTabBarController *controller, BOOL animated) {
+void KyoTokSyncTabBarSelectionForTab(TTKTabBarController *controller, id selectedTab, BOOL animated) {
     if (!controller) return;
     KyoTokPrivacyTabSelectionDidChange(controller);
     if (!KyoTokTabBarGlassAllowed()) return;
-    Class barClass = objc_getClass("TTKTabBar");
-    UIView *mainBar = controller.tabBar;
-    UIView *visualBar = controller.visualTabBar;
-    for (UIView *bar in @[ mainBar ?: NSNull.null, visualBar ?: NSNull.null ]) {
-        if (![bar isKindOfClass:barClass]) continue;
-        TTKTabBar *target = (TTKTabBar *)bar;
-        KyoTokGetTabBarGlassState(target, YES).controller = controller;
+    UIView *explicitBtn = [selectedTab isKindOfClass:[UIView class]] ? (UIView *)selectedTab : nil;
+    for (TTKTabBar *target in KyoTokAllBarsForController(controller)) {
+        KyoTokTabBarGlassState *state = KyoTokGetTabBarGlassState(target, YES);
+        state.controller = controller;
+        if (explicitBtn) {
+            if (!KyoTokIsPlusButton(explicitBtn)) {
+                KyoTokRecordButtonHint(target, state, explicitBtn, 0.55);
+            }
+        } else {
+            KyoTokClearButtonHint(state);
+            NSArray<UIView *> *buttons = KyoTokSortedVisibleTabButtons(target, state);
+            UIView *committedBtn = KyoTokTabButtonForControllerSelection(controller, buttons);
+            if (committedBtn) {
+                KyoTokRecordButtonHint(target, state, committedBtn, 0.28);
+            }
+        }
         KyoTokApplyTabBarGlass(target, animated);
-        if (mainBar == visualBar) break;
+        KyoTokScheduleReconcile(target, state, animated);
     }
+}
+
+void KyoTokSyncTabBarSelection(TTKTabBarController *controller, BOOL animated) {
+    KyoTokSyncTabBarSelectionForTab(controller, nil, animated);
 }
 
 %group TabBarHooks
@@ -740,18 +1074,78 @@ void KyoTokSyncTabBarSelection(TTKTabBarController *controller, BOOL animated) {
         alpha = KyoTokOLEDBarAlpha;
     }
     %orig(alpha);
-    if (wasVisible != (self.alpha > 0.05)) KyoTokApplyTabBarGlass(self, NO);
+    BOOL isVisible = self.alpha > 0.05;
+    if (wasVisible != isVisible) {
+        KyoTokApplyTabBarGlass(self, NO);
+        if (isVisible) {
+            KyoTokTabBarGlassState *state = KyoTokGetTabBarGlassState(self, NO);
+            if (state) KyoTokScheduleReconcile(self, state, NO);
+        }
+    }
 }
 
 - (void)setHidden:(BOOL)hidden {
     BOOL changed = self.hidden != hidden;
     %orig(hidden);
-    if (changed) KyoTokApplyTabBarGlass(self, NO);
+    if (changed) {
+        KyoTokApplyTabBarGlass(self, NO);
+        if (!hidden) {
+            KyoTokTabBarGlassState *state = KyoTokGetTabBarGlassState(self, NO);
+            if (state) KyoTokScheduleReconcile(self, state, NO);
+        }
+    }
 }
 
 - (void)didMoveToWindow {
     %orig;
     KyoTokApplyTabBarGlass(self, NO);
+    if (self.window) {
+        KyoTokTabBarGlassState *state = KyoTokGetTabBarGlassState(self, NO);
+        if (state) KyoTokScheduleReconcile(self, state, NO);
+    }
+}
+
+- (void)setButtons:(NSArray *)buttons {
+    %orig(buttons);
+    KyoTokTabBarGlassState *state = KyoTokGetTabBarGlassState(self, NO);
+    if (state) {
+        NSSet *newSet = [buttons isKindOfClass:[NSArray class]] ? [NSSet setWithArray:buttons] : nil;
+        NSArray<UIView *> *saved = [[state.savedButtonFrames keyEnumerator] allObjects];
+        for (UIView *btn in saved) {
+            if (!newSet || ![newSet containsObject:btn]) {
+                [state.savedButtonFrames removeObjectForKey:btn];
+            }
+        }
+        KyoTokScheduleReconcile(self, state, NO);
+    }
+}
+
+- (void)updateLiquidGlassSelectionIndicatorWithSelectedButton:(UIView *)selectedButton animated:(BOOL)animated {
+    %orig(selectedButton, animated);
+    if (!KyoTokTabBarGlassAllowed()) return;
+    [KyoTokActiveTabBars() addObject:self];
+    KyoTokTabBarGlassState *state = KyoTokGetTabBarGlassState(self, YES);
+    if ([selectedButton isKindOfClass:[UIView class]] && !KyoTokIsPlusButton(selectedButton)) {
+        KyoTokRecordButtonHint(self, state, selectedButton, 0.45);
+    } else if (!selectedButton) {
+        KyoTokClearButtonHint(state);
+    }
+    KyoTokApplyTabBarGlass(self, animated);
+    KyoTokScheduleReconcile(self, state, animated);
+}
+
+- (void)updateLiquidGlassSelectionIndicatorForDeferredPrimarySwitchWithSelectedButton:(UIView *)selectedButton animated:(BOOL)animated {
+    %orig(selectedButton, animated);
+    if (!KyoTokTabBarGlassAllowed()) return;
+    [KyoTokActiveTabBars() addObject:self];
+    KyoTokTabBarGlassState *state = KyoTokGetTabBarGlassState(self, YES);
+    if ([selectedButton isKindOfClass:[UIView class]] && !KyoTokIsPlusButton(selectedButton)) {
+        KyoTokRecordButtonHint(self, state, selectedButton, 0.55);
+    } else if (!selectedButton) {
+        KyoTokClearButtonHint(state);
+    }
+    KyoTokApplyTabBarGlass(self, animated);
+    KyoTokScheduleReconcile(self, state, animated);
 }
 
 %end
@@ -771,7 +1165,13 @@ void KyoTokSyncTabBarSelection(TTKTabBarController *controller, BOOL animated) {
     if ([KyoTokSettings boolForKey:@"oled_dim"]) {
         KyoTokApplyOLEDToTabBarController(self, YES);
     }
-    KyoTokSyncTabBarSelection(self, NO);
+    KyoTokPrivacyTabSelectionDidChange(self);
+    if (KyoTokTabBarGlassAllowed()) {
+        for (TTKTabBar *bar in KyoTokAllBarsForController(self)) {
+            KyoTokGetTabBarGlassState(bar, YES).controller = self;
+            KyoTokApplyTabBarGlass(bar, NO);
+        }
+    }
 }
 
 - (void)tabBarDidLayoutButtons {
@@ -780,18 +1180,48 @@ void KyoTokSyncTabBarSelection(TTKTabBarController *controller, BOOL animated) {
     if ([KyoTokSettings boolForKey:@"oled_dim"]) {
         KyoTokApplyOLEDToTabBarController(self, YES);
     }
-    KyoTokSyncTabBarSelection(self, NO);
+    KyoTokPrivacyTabSelectionDidChange(self);
+    if (KyoTokTabBarGlassAllowed()) {
+        for (TTKTabBar *bar in KyoTokAllBarsForController(self)) {
+            KyoTokGetTabBarGlassState(bar, YES).controller = self;
+            KyoTokApplyTabBarGlass(bar, NO);
+        }
+    }
 }
 
 - (void)updateSelectedButtonType:(NSInteger)type {
     %orig(type);
     KyoTokTriggerTabHapticIfEnabled();
-    KyoTokSyncTabBarSelection(self, YES);
+    UIView *targetBtn = nil;
+    if ([self respondsToSelector:@selector(buttonForType:)]) {
+        id candidate = [(id<KyoTokTTKTabBarControllerInfo>)self buttonForType:type];
+        if ([candidate isKindOfClass:[UIView class]] && !KyoTokIsPlusButton((UIView *)candidate)) {
+            targetBtn = (UIView *)candidate;
+        }
+    }
+    KyoTokSyncTabBarSelectionForTab(self, targetBtn, YES);
+}
+
+- (void)setSelectedButtonType:(NSInteger)type {
+    %orig(type);
+    UIView *targetBtn = nil;
+    if ([self respondsToSelector:@selector(buttonForType:)]) {
+        id candidate = [(id<KyoTokTTKTabBarControllerInfo>)self buttonForType:type];
+        if ([candidate isKindOfClass:[UIView class]] && !KyoTokIsPlusButton((UIView *)candidate)) {
+            targetBtn = (UIView *)candidate;
+        }
+    }
+    KyoTokSyncTabBarSelectionForTab(self, targetBtn, YES);
 }
 
 - (void)applyForegroundTabVisualSelection:(id)tab {
     %orig(tab);
-    KyoTokSyncTabBarSelection(self, YES);
+    KyoTokSyncTabBarSelectionForTab(self, tab, YES);
+}
+
+- (void)updateLiquidGlassSelectionIndicatorWithSelectedTab:(id)tab animated:(BOOL)animated {
+    %orig(tab, animated);
+    KyoTokSyncTabBarSelectionForTab(self, tab, animated);
 }
 
 - (void)refreshTabbarThemeForSelectedButton {
@@ -800,7 +1230,15 @@ void KyoTokSyncTabBarSelection(TTKTabBarController *controller, BOOL animated) {
     if ([KyoTokSettings boolForKey:@"oled_dim"]) {
         KyoTokApplyOLEDToTabBarController(self, YES);
     }
-    KyoTokSyncTabBarSelection(self, YES);
+    KyoTokPrivacyTabSelectionDidChange(self);
+    if (KyoTokTabBarGlassAllowed()) {
+        for (TTKTabBar *bar in KyoTokAllBarsForController(self)) {
+            KyoTokTabBarGlassState *state = KyoTokGetTabBarGlassState(bar, YES);
+            state.controller = self;
+            KyoTokApplyTabBarGlass(bar, YES);
+            KyoTokScheduleReconcile(bar, state, YES);
+        }
+    }
 }
 
 - (void)presentViewController:(UIViewController *)vcToPresent
@@ -837,6 +1275,28 @@ void KyoTokSyncTabBarSelection(TTKTabBarController *controller, BOOL animated) {
 
 %end
 
+%hook TTKTabBarButton
+
+- (void)updateWithStatus:(NSInteger)status animation:(BOOL)animation {
+    %orig(status, animation);
+    if (!KyoTokTabBarGlassAllowed() || KyoTokIsPlusButton(self)) return;
+    Class barClass = KyoTokTTKTabBarClass();
+    UIView *sup = self.superview;
+    if (!barClass || ![sup isKindOfClass:barClass]) return;
+    TTKTabBar *tb = (TTKTabBar *)sup;
+    KyoTokTabBarGlassState *state = KyoTokGetTabBarGlassState(tb, YES);
+    if (state.isDraggingPill) return;
+    if ((status & ~1L) == 2L) {
+        KyoTokRecordButtonHint(tb, state, self, 0.35);
+        KyoTokApplyTabBarGlass(tb, animation);
+        KyoTokScheduleReconcile(tb, state, animation);
+    } else if (status == 1L && state.hintedButton == self) {
+        KyoTokClearButtonHint(state);
+        KyoTokScheduleReconcile(tb, state, animation);
+    }
+}
+
+%end
 
 %end
 
