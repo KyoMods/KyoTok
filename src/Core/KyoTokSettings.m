@@ -728,10 +728,17 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                              defaultValue:NO],
 
             // Система
+            // Keep the original backup key for existing Inbox lock preferences.
             [KyoTokSettingItem itemWithID:@"lock_settings_faceid"
                                 sectionID:@"system"
-                                    title:@"Защита Face ID"
-                                 subtitle:@"Защищать Входящие, переписку и настройки KyoTok биометрией или кодом-паролем"
+                                    title:@"Face ID для Входящих"
+                                 subtitle:@"Защищать Входящие и переписку биометрией или кодом-паролем"
+                                   symbol:@"faceid"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"lock_kyotok_settings_faceid"
+                                sectionID:@"system"
+                                    title:@"Face ID для настроек KyoTok"
+                                 subtitle:@"Запрашивать биометрию или код-пароль при открытии настроек KyoTok"
                                    symbol:@"faceid"
                              defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"block_force_update"

@@ -421,7 +421,7 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
     if (!visible) {
         [self.settingsAuthentication invalidate];
         self.settingsAuthentication = nil;
-    } else if (!self.panelVisible && [KyoTokSettings boolForKey:@"lock_settings_faceid"]) {
+    } else if (!self.panelVisible && [KyoTokSettings boolForKey:@"lock_kyotok_settings_faceid"]) {
         if (self.settingsAuthentication) return;
         LAContext *context = [LAContext new];
         LAPolicy policy;
@@ -436,7 +436,9 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
                     LAContext *evaluated = weakContext;
                     if (!evaluated || panel.settingsAuthentication != evaluated) return;
                     panel.settingsAuthentication = nil;
-                    if (success) [panel applyVisibility:YES animated:animated];
+                    if (success || ![KyoTokSettings boolForKey:@"lock_kyotok_settings_faceid"]) {
+                        [panel applyVisibility:YES animated:animated];
+                    }
                 });
             }];
             return;
@@ -450,7 +452,7 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
 }
 
 - (void)closeLockedSettingsOnBackground:(__unused NSNotification *)note {
-    if (![KyoTokSettings boolForKey:@"lock_settings_faceid"]) return;
+    if (![KyoTokSettings boolForKey:@"lock_kyotok_settings_faceid"]) return;
     [self.window.rootViewController dismissViewControllerAnimated:NO completion:nil];
     [self setVisible:NO animated:NO];
 }

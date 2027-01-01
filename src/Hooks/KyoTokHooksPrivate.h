@@ -532,6 +532,8 @@
 - (UIView *)tabBar;
 - (UIView *)visualTabBar;
 - (NSInteger)selectedIndex;
+- (NSInteger)selectedButtonType;
+- (UIView *)buttonForIndex:(NSInteger)index;
 @end
 
 @interface AWEFeedContainerViewController : UIViewController
@@ -1248,6 +1250,8 @@
 @end
 
 @interface TTKTabBarButton : UIButton
+- (UIViewController *)viewController;
+- (NSInteger)type;
 @end
 
 @interface TTKTabBarButtonDefaultContentView : UIView
@@ -1458,6 +1462,7 @@ FOUNDATION_EXTERN void KyoTokApplyOLEDToAllHUDElements(BOOL oledDim);
 FOUNDATION_EXTERN void KyoTokRefreshActiveVideoButtons(void);
 
 FOUNDATION_EXTERN void KyoTokApplyTabBarGlassToAll(BOOL animated);
+FOUNDATION_EXTERN void KyoTokSyncTabBarSelection(TTKTabBarController *controller, BOOL animated);
 
 FOUNDATION_EXTERN void KyoTokEnsureBackgroundAudioSession(void);
 FOUNDATION_EXTERN void KyoTokHandleAppWillResignActive(void);
