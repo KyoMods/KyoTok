@@ -5,73 +5,25 @@ static CFTimeInterval KyoTokLastAutoScrollTime = 0.0;
 static BOOL KyoTokBypassLikeConfirm = NO;
 static BOOL KyoTokBypassFollowConfirm = NO;
 static __weak UIAlertController *KyoTokRepostAlert;
-static __thread BOOL KyoTokReadingAdTraits;
 static __thread BOOL KyoTokReadingShopTraits;
 
-static id KyoTokExtractAwemeFromFeedItem(id item) {
-    if (!item) return nil;
-    if ([item isKindOfClass:%c(AWEAwemeModel)]) {
-        return item;
-    }
-    if ([item respondsToSelector:@selector(aweme)]) {
-        id inner = [(AWEConcernCardModel *)item aweme];
-        if (inner) return inner;
+static AWEAwemeModel *KyoTokExtractAwemeFromFeedItem(id item) {
+    Class awemeClass = %c(AWEAwemeModel);
+    if ([item isKindOfClass:awemeClass]) return item;
+    if ([item isKindOfClass:%c(AWEConcernCardModel)] || [item isKindOfClass:%c(TTKFriendsFeedItemModel)]) {
+        AWEAwemeModel *aweme = [(AWEConcernCardModel *)item aweme];
+        if ([aweme isKindOfClass:awemeClass]) return aweme;
     }
     return nil;
 }
 
-static BOOL KyoTokModelIsAd(id item) {
-    if (!item) return NO;
-    id model = KyoTokExtractAwemeFromFeedItem(item) ?: item;
-    if ([model respondsToSelector:@selector(isAds)] && [model isAds]) {
-        return YES;
-    }
-    if ([model respondsToSelector:@selector(isAdsOrPseudoAds)] && [model isAdsOrPseudoAds]) {
-        return YES;
-    }
-    if ([model respondsToSelector:@selector(isSoftAds)] && [model isSoftAds]) {
-        return YES;
-    }
-    if ([model respondsToSelector:@selector(hasAd)] && [model hasAd]) {
-        return YES;
-    }
-    if ([model respondsToSelector:@selector(isCPCAd)] && [model isCPCAd]) {
-        return YES;
-    }
-    if ([model respondsToSelector:@selector(isNoAccountAd)] && [model isNoAccountAd]) {
-        return YES;
-    }
-    if ([model respondsToSelector:@selector(isTTLiveTopview)] && [model isTTLiveTopview]) {
-        return YES;
-    }
-    if ([model respondsToSelector:@selector(adInfo)] && [model adInfo] != nil) {
-        return YES;
-    }
-    if ([model respondsToSelector:@selector(originAdInfo)] && [model originAdInfo] != nil) {
-        return YES;
-    }
-    if ([model respondsToSelector:@selector(adOrPseudoAdModel)] && [model adOrPseudoAdModel] != nil) {
-        return YES;
-    }
-    if ([model respondsToSelector:@selector(cidForAdsOrPseudoAds)]) {
-        NSString *cid = [model cidForAdsOrPseudoAds];
-        if ([cid isKindOfClass:[NSString class]] && cid.length > 0 && ![cid isEqualToString:@"0"]) {
-            return YES;
-        }
-    }
-    if (![model respondsToSelector:@selector(canAwesomeSplashShow)]) return NO;
-    BOOL readingTraits = KyoTokReadingAdTraits;
-    KyoTokReadingAdTraits = YES;
-    @try {
-        return [model canAwesomeSplashShow];
-    } @finally {
-        KyoTokReadingAdTraits = readingTraits;
-    }
+static BOOL KyoTokModelIsAd(AWEAwemeModel *model) {
+    // TikTok decides whether an item is sponsored using its ad and pseudo-ad flags.
+    // Ad metadata and splash eligibility do not establish that a feed item is an ad.
+    return [model isAdsOrPseudoAds] || [model isTTLiveTopview];
 }
 
-static BOOL KyoTokModelIsLive(id item) {
-    if (!item) return NO;
-    id model = KyoTokExtractAwemeFromFeedItem(item) ?: item;
+static BOOL KyoTokModelIsLive(AWEAwemeModel *model) {
     if ([model respondsToSelector:@selector(isLive)] && [model isLive]) {
         return YES;
     }
@@ -81,9 +33,7 @@ static BOOL KyoTokModelIsLive(id item) {
     return NO;
 }
 
-static BOOL KyoTokModelIsSlideshow(id item) {
-    if (!item) return NO;
-    AWEAwemeModel *model = (AWEAwemeModel *)(KyoTokExtractAwemeFromFeedItem(item) ?: item);
+static BOOL KyoTokModelIsSlideshow(AWEAwemeModel *model) {
     if ([model respondsToSelector:@selector(awemeType)] && [model awemeType] == 150) {
         return YES;
     }
@@ -109,19 +59,10 @@ static double KyoTokModelVideoDurationSec(AWEAwemeModel *model) {
     if (!model || ![model respondsToSelector:@selector(video)]) return 0.0;
     AWEVideoModel *video = [model video];
     if (!video) return 0.0;
-    if ([video respondsToSelector:@selector(durationS)]) {
-        double sec = [video durationS];
-        if (sec > 0.1 && sec < 86400.0) return sec;
-    }
-    NSNumber *raw = nil;
-    if ([video respondsToSelector:@selector(realDuration)]) raw = [video realDuration];
-    if (!raw && [video respondsToSelector:@selector(duration)]) raw = [video duration];
-    if ([raw isKindOfClass:[NSNumber class]]) {
-        double val = raw.doubleValue;
-        if (val > 600.0) return val / 1000.0;
-        if (val > 0.1) return val;
-    }
-    return 0.0;
+    // In 48.3.0 durationS reads the duration in seconds. Missing duration
+    // stays unknown so a short or incompletely mapped post is kept.
+    double seconds = [video durationS];
+    return seconds > 0.0 && seconds < 86400.0 ? seconds : 0.0;
 }
 
 static BOOL KyoTokModelMatchesStopWords(AWEAwemeModel *model, NSArray<NSString *> *tokens) {
@@ -171,9 +112,7 @@ static BOOL KyoTokModelMatchesStopWords(AWEAwemeModel *model, NSArray<NSString *
     return NO;
 }
 
-static BOOL KyoTokModelIsPromoOrSurveyCard(id item) {
-    if (!item) return NO;
-    AWEAwemeModel *model = (AWEAwemeModel *)(KyoTokExtractAwemeFromFeedItem(item) ?: item);
+static BOOL KyoTokModelIsPromoOrSurveyCard(AWEAwemeModel *model) {
     if ([model respondsToSelector:@selector(isCampaignShareCard)] && [model isCampaignShareCard]) {
         return YES;
     }
@@ -289,17 +228,13 @@ id KyoTokFilterFeedArray(id array) {
     NSMutableArray *filtered = [NSMutableArray arrayWithCapacity:source.count];
 
     for (id item in source) {
-        if (blockAds && KyoTokModelIsAd(item)) continue;
-
-        if (blockLive && KyoTokModelIsLive(item)) continue;
-        if (hideShopPromo && KyoTokModelIsPromoOrSurveyCard(item)) continue;
-        if (anyCustomFilter) {
-            AWEAwemeModel *aweme = (AWEAwemeModel *)(KyoTokExtractAwemeFromFeedItem(item) ?: item);
+        AWEAwemeModel *aweme = KyoTokExtractAwemeFromFeedItem(item);
+        if (aweme) {
+            if (blockAds && KyoTokModelIsAd(aweme)) continue;
+            if (blockLive && KyoTokModelIsLive(aweme)) continue;
+            if (hideShopPromo && KyoTokModelIsPromoOrSurveyCard(aweme)) continue;
             if (hideSlideshows && KyoTokModelIsSlideshow(aweme)) continue;
-            if (maxDurSec > 0) {
-                double dur = KyoTokModelVideoDurationSec(aweme);
-                if (dur > (double)maxDurSec) continue;
-            }
+            if (maxDurSec > 0 && KyoTokModelVideoDurationSec(aweme) > (double)maxDurSec) continue;
             if (stopTokens.count > 0 && KyoTokModelMatchesStopWords(aweme, stopTokens)) continue;
         }
         [filtered addObject:item];
@@ -737,243 +672,66 @@ void KyoTokRefreshActiveVideoButtons(void) {
 
 %end
 
+// Keep response models, pagination, and cache validation native. Filter mapped
+// posts when they are assigned to a feed or appended to its mutable data source.
 %hook AWEHotListDataController
-
-- (id)_refreshDataSourceWithArray:(id)array cleanRefresh:(BOOL)clean requestId:(id)reqId {
-    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
-    return %orig(KyoTokFilterFeedArray(array), clean, reqId);
-}
-
-- (id)awe_refreshDataSourceWithArray:(id)array cleanRefresh:(BOOL)clean requestId:(id)reqId {
-    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
-    return %orig(KyoTokFilterFeedArray(array), clean, reqId);
-}
 
 - (id)_loadmoreDataSourceWithArray:(id)array requestId:(id)reqId {
     KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
     return %orig(KyoTokFilterFeedArray(array), reqId);
 }
 
-- (id)onlyFilterDuplicatedDatasourceWithArray:(id)array requestId:(id)reqId {
-    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
-    return KyoTokFilterFeedArray(%orig(KyoTokFilterFeedArray(array), reqId));
-}
-
-- (id)onlyFilterDuplicatedDatasourceWithArray:(id)array requestId:(id)reqId pullType:(NSInteger)pullType {
-    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
-    return KyoTokFilterFeedArray(%orig(KyoTokFilterFeedArray(array), reqId, pullType));
-}
-
-- (id)filterDuplicatedDatasourceWithArray:(id)array requestId:(id)reqId didGetDuplicatedArray:(id)dupBlock {
-    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
-    return KyoTokFilterFeedArray(%orig(KyoTokFilterFeedArray(array), reqId, dupBlock));
-}
-
-- (id)filterDuplicatedDatasourceWithArray:(id)array requestId:(id)reqId pullType:(NSInteger)pullType didGetDuplicatedArray:(id)dupBlock {
-    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
-    return KyoTokFilterFeedArray(%orig(KyoTokFilterFeedArray(array), reqId, pullType, dupBlock));
-}
-
-- (id)transferAwemeListIfNeededWithArray:(id)array pullType:(NSInteger)pullType {
-    KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
-    id result = %orig(KyoTokFilterFeedArray(array), pullType);
-    return KyoTokFilterFeedArray(result);
-}
-
 - (void)setDataSource:(id)dataSource {
-    if (dataSource != nil) {
-        KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
-    }
+    if (dataSource) KyoTokWeakAdd(KyoTokActiveDataControllers(), self);
     %orig(KyoTokFilterFeedArray(dataSource));
-}
-
-- (id)cacheHotList {
-    return KyoTokFilterFeedArray(%orig);
-}
-
-- (void)setCacheHotList:(id)list {
-    %orig(KyoTokFilterFeedArray(list));
-}
-
-- (void)handleResponseModel:(id)model pullSuccess:(BOOL)success {
-    if (model && [model respondsToSelector:@selector(awemeList)] && [model respondsToSelector:@selector(setAwemeList:)]) {
-        id list = [(AWEAwemeResponseModel *)model awemeList];
-        id filtered = KyoTokFilterFeedArray(list);
-        if (filtered != list) [(AWEAwemeResponseModel *)model setAwemeList:filtered];
-    }
-    if (model && [KyoTokSettings boolForKey:@"adblock"] &&
-        [model respondsToSelector:@selector(setAwesomeSplashList:)]) {
-        [(AWEAwemeResponseModel *)model setAwesomeSplashList:@[]];
-    }
-    %orig(model, success);
-}
-
-- (void)handleResponseModel:(id)model pullType:(NSInteger)pullType pullSuccess:(BOOL)success {
-    if (model && [model respondsToSelector:@selector(awemeList)] && [model respondsToSelector:@selector(setAwemeList:)]) {
-        id list = [(AWEAwemeResponseModel *)model awemeList];
-        id filtered = KyoTokFilterFeedArray(list);
-        if (filtered != list) [(AWEAwemeResponseModel *)model setAwemeList:filtered];
-    }
-    if (model && [KyoTokSettings boolForKey:@"adblock"] &&
-        [model respondsToSelector:@selector(setAwesomeSplashList:)]) {
-        [(AWEAwemeResponseModel *)model setAwesomeSplashList:@[]];
-    }
-    %orig(model, pullType, success);
-}
-
-- (void)p_handleClientCacheWhenDataCallBack:(id)cacheData {
-    if ([cacheData isKindOfClass:[NSArray class]]) {
-        %orig(KyoTokFilterFeedArray(cacheData));
-        return;
-    }
-    if (cacheData && [cacheData respondsToSelector:@selector(awemeList)] && [cacheData respondsToSelector:@selector(setAwemeList:)]) {
-        id list = [(AWEAwemeResponseModel *)cacheData awemeList];
-        id filtered = KyoTokFilterFeedArray(list);
-        if (filtered != list) [(AWEAwemeResponseModel *)cacheData setAwemeList:filtered];
-    }
-    %orig(cacheData);
 }
 
 %end
 
 %hook AWEAwemeResponseModel
 
-- (id)awemeList {
-    return KyoTokFilterFeedArray(%orig);
-}
-
-- (void)setAwemeList:(id)awemeList {
-    %orig(KyoTokFilterFeedArray(awemeList));
-}
-
 - (id)awesomeSplashList {
-    if ([KyoTokSettings boolForKey:@"adblock"]) {
-        return @[];
-    }
+    if ([KyoTokSettings boolForKey:@"adblock"]) return @[];
     return %orig;
-}
-
-- (void)setAwesomeSplashList:(id)list {
-    if ([KyoTokSettings boolForKey:@"adblock"]) {
-        %orig(@[]);
-        return;
-    }
-    %orig(list);
-}
-
-- (BOOL)hasAd {
-    if ([KyoTokSettings boolForKey:@"adblock"]) {
-        return NO;
-    }
-    return %orig;
-}
-
-- (BOOL)isAdReloadingEnabled {
-    if ([KyoTokSettings boolForKey:@"adblock"]) {
-        return NO;
-    }
-    return %orig;
-}
-
-%end
-
-%hook AWEAwemePreloadFeedManager
-
-- (id)feedList {
-    return KyoTokFilterFeedArray(%orig);
-}
-
-- (void)setFeedList:(id)feedList {
-    %orig(KyoTokFilterFeedArray(feedList));
-}
-
-%end
-
-%hook AWESmartFeedResponseModel
-
-- (id)cardList {
-    return KyoTokFilterFeedArray(%orig);
-}
-
-- (void)setCardList:(id)cardList {
-    %orig(KyoTokFilterFeedArray(cardList));
-}
-
-- (id)mappedAwemeList {
-    return KyoTokFilterFeedArray(%orig);
 }
 
 %end
 
 %hook AWESmartFeedDataController
 
-- (void)handleResponseModel:(id)model {
+- (id)loadmoreDataSourceWithArray:(id)array requestId:(id)reqId {
     KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
-    if (model && [model respondsToSelector:@selector(cardList)] && [model respondsToSelector:@selector(setCardList:)]) {
-        id cards = [(AWESmartFeedResponseModel *)model cardList];
-        id filtered = KyoTokFilterFeedArray(cards);
-        if (filtered != cards) [(AWESmartFeedResponseModel *)model setCardList:filtered];
-    }
-    %orig(model);
-}
-
-- (void)applyLocalFollowFeedCacheIfNeeded:(id)cache clientCachedItems:(id)items params:(id)params completion:(id)completion {
-    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
-    %orig(KyoTokFilterFeedArray(cache), KyoTokFilterFeedArray(items), params, completion);
+    return %orig(KyoTokFilterFeedArray(array), reqId);
 }
 
 - (void)setDataSource:(id)dataSource {
-    if (dataSource != nil) {
-        KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
-    }
+    if (dataSource) KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
     %orig(KyoTokFilterFeedArray(dataSource));
-}
-
-%end
-
-%hook TTKFriendsFeedResponseModel
-
-- (id)items {
-    return KyoTokFilterFeedArray(%orig);
-}
-
-- (void)setItems:(id)items {
-    %orig(KyoTokFilterFeedArray(items));
-}
-
-- (id)mappedAwemeList {
-    return KyoTokFilterFeedArray(%orig);
 }
 
 %end
 
 %hook TTKFriendsFeedDataController
 
-- (id)transferResponseToAwemeList:(id)response {
+- (void)handleResponse:(id)response error:(NSError *)error pullType:(NSInteger)pullType
+           completion:(void (^)(NSArray *, NSError *))completion {
     KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
-    return KyoTokFilterFeedArray(%orig(response));
-}
-
-- (id)loadCacheListWithPullType:(NSInteger)pullType {
-    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
-    return KyoTokFilterFeedArray(%orig(pullType));
-}
-
-- (id)usableResponseForPreloadedResponse:(id)response {
-    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
-    id res = %orig(response);
-    if (res && [res respondsToSelector:@selector(items)] && [res respondsToSelector:@selector(setItems:)]) {
-        id list = [(TTKFriendsFeedResponseModel *)res items];
-        id filtered = KyoTokFilterFeedArray(list);
-        if (filtered != list) [(TTKFriendsFeedResponseModel *)res setItems:filtered];
-    }
-    return res;
+    __weak TTKFriendsFeedDataController *weakController = self;
+    %orig(response, error, pullType, ^(NSArray *items, NSError *resultError) {
+        TTKFriendsFeedDataController *controller = weakController;
+        // Friends appends to the existing mutable source on load-more.
+        if (!resultError) {
+            id current = [controller dataSource];
+            id filtered = KyoTokFilterFeedArray(current);
+            if (filtered != current) [controller setDataSource:filtered];
+            items = KyoTokFilterFeedArray(items);
+        }
+        if (completion) completion(items, resultError);
+    });
 }
 
 - (void)setDataSource:(id)dataSource {
-    if (dataSource != nil) {
-        KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
-    }
+    if (dataSource) KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
     %orig(KyoTokFilterFeedArray(dataSource));
 }
 
@@ -981,35 +739,13 @@ void KyoTokRefreshActiveVideoButtons(void) {
 
 %hook TTKFeedBaseDataController
 
-- (id)_refreshDataSourceWithArray:(id)array cleanRefresh:(BOOL)clean requestId:(id)reqId {
-    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
-    return %orig(KyoTokFilterFeedArray(array), clean, reqId);
-}
-
-- (void)awe_refreshDataSourceWithArray:(id)array cleanRefresh:(BOOL)clean requestId:(id)reqId {
-    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
-    %orig(KyoTokFilterFeedArray(array), clean, reqId);
-}
-
 - (id)_loadmoreDataSourceWithArray:(id)array requestId:(id)reqId {
     KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
     return %orig(KyoTokFilterFeedArray(array), reqId);
 }
 
-- (id)filterDuplicatedDatasourceWithArray:(id)array requestId:(id)reqId didGetDuplicatedArray:(id)dupBlock {
-    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
-    return KyoTokFilterFeedArray(%orig(KyoTokFilterFeedArray(array), reqId, dupBlock));
-}
-
-- (id)transferAwemeListIfNeededWithArray:(id)array {
-    KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
-    return KyoTokFilterFeedArray(%orig(KyoTokFilterFeedArray(array)));
-}
-
 - (void)setDataSource:(id)dataSource {
-    if (dataSource != nil) {
-        KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
-    }
+    if (dataSource) KyoTokWeakAdd(KyoTokActiveSecondaryFeedControllers(), self);
     %orig(KyoTokFilterFeedArray(dataSource));
 }
 
@@ -2137,7 +1873,7 @@ static const char KyoTokConfirmedRepostKey;
 }
 
 - (BOOL)canAwesomeSplashShow {
-    if (!KyoTokReadingAdTraits && [KyoTokSettings boolForKey:@"adblock"]) return NO;
+    if ([KyoTokSettings boolForKey:@"adblock"]) return NO;
     return %orig;
 }
 
