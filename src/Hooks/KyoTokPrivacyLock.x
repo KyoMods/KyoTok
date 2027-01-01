@@ -20,11 +20,10 @@
 @property (nonatomic, weak) UIViewController *controller;
 @property (nonatomic, weak) AWEIMChatPanelContainerViewController *panelContainer;
 @property (nonatomic, strong) UIView *cover;
-@property (nonatomic, strong) UIButton *unlock;
-@property (nonatomic, strong) LAContext *context;
 @property (nonatomic) BOOL visible;
-@property (nonatomic) BOOL authorized;
-@property (nonatomic) BOOL awaitingRetry;
+@property (nonatomic) BOOL appeared;
+@property (nonatomic) BOOL departing;
+@property (nonatomic) BOOL leavingAfterFailure;
 @end
 
 @implementation KyoTokPrivacyScreen
@@ -34,6 +33,10 @@ static const char KyoTokPrivacyScreenKey;
 static const char KyoTokLastPublicTabKey;
 static NSHashTable<KyoTokPrivacyScreen *> *KyoTokPrivacyScreens;
 static __weak KyoTokPrivacyScreen *KyoTokAuthenticatingScreen;
+static LAContext *KyoTokPrivacyContext;
+static BOOL KyoTokPrivateSessionAuthorized;
+static BOOL KyoTokPrivacyCoverForSnapshot;
+static BOOL KyoTokPrivacyBackingOut;
 
 BOOL KyoTokAuthenticationPolicy(LAContext *context, LAPolicy *policy, BOOL *noDeviceCredential) {
     *noDeviceCredential = NO;
@@ -91,30 +94,14 @@ static KyoTokPrivacyScreen *KyoTokPrivacyState(UIViewController *controller) {
     return state;
 }
 
-static void KyoTokCancelPrivacyAuthentication(KyoTokPrivacyScreen *state) {
-    if (KyoTokAuthenticatingScreen == state) KyoTokAuthenticatingScreen = nil;
-    [state.context invalidate];
-    state.context = nil;
+static void KyoTokCancelPrivacyAuthentication(void) {
+    LAContext *context = KyoTokPrivacyContext;
+    KyoTokPrivacyContext = nil;
+    KyoTokAuthenticatingScreen = nil;
+    [context invalidate];
 }
 
-static BOOL KyoTokLeaveLockedScreen(UIViewController *controller) {
-    for (UIViewController *parent = controller; parent; parent = parent.parentViewController) {
-        if ([parent isKindOfClass:%c(AWEIMChatPanelContainerViewController)]) {
-            [(AWEIMChatPanelContainerViewController *)parent dismissAnimated:YES completion:nil];
-            return YES;
-        }
-        UINavigationController *nav = parent.navigationController;
-        if (KyoTokIsChat(controller) && nav.topViewController == parent && nav.viewControllers.count > 1) {
-            [nav popViewControllerAnimated:YES];
-            return YES;
-        }
-        if (parent.presentingViewController && parent.presentingViewController.presentedViewController == parent) {
-            [parent dismissViewControllerAnimated:YES completion:nil];
-            return YES;
-        }
-    }
-
-    UITabBarController *tabs = controller.tabBarController;
+static BOOL KyoTokSelectPublicTab(UITabBarController *tabs) {
     if (![tabs isKindOfClass:%c(TTKTabBarController)]) return NO;
     NSArray<UIViewController *> *destinations = tabs.viewControllers;
     NSNumber *previous = objc_getAssociatedObject(tabs, &KyoTokLastPublicTabKey);
@@ -129,68 +116,89 @@ static BOOL KyoTokLeaveLockedScreen(UIViewController *controller) {
     return YES;
 }
 
-static void KyoTokRequestPrivacyAuthentication(KyoTokPrivacyScreen *state);
+static BOOL KyoTokLeaveLockedScreen(UIViewController *controller) {
+    for (UIViewController *parent = controller; parent; parent = parent.parentViewController) {
+        if ([parent isKindOfClass:%c(AWEIMChatPanelContainerViewController)]) {
+            [(AWEIMChatPanelContainerViewController *)parent dismissAnimated:NO completion:nil];
+            return YES;
+        }
+        UINavigationController *nav = parent.navigationController;
+        if (KyoTokIsChat(controller) && nav.topViewController == parent && nav.viewControllers.count > 1) {
+            [nav popViewControllerAnimated:NO];
+            return YES;
+        }
+        if (parent.presentingViewController && parent.presentingViewController.presentedViewController == parent) {
+            [parent dismissViewControllerAnimated:NO completion:nil];
+            return YES;
+        }
+    }
+
+    return KyoTokSelectPublicTab(controller.tabBarController);
+}
 
 static void KyoTokUpdatePrivacyCover(KyoTokPrivacyScreen *state) {
     UIView *host = state.controller.viewIfLoaded;
-    BOOL locked = KyoTokPrivacyLockEnabled() &&
-        (!state.authorized || UIApplication.sharedApplication.applicationState != UIApplicationStateActive);
+    BOOL locked = state.visible && KyoTokPrivacyLockEnabled() &&
+        (!KyoTokPrivateSessionAuthorized || KyoTokPrivacyCoverForSnapshot);
     if (!locked || !host) {
         [state.cover removeFromSuperview];
         return;
     }
     if (!state.cover) {
-        UIView *cover = [[UIView alloc] initWithFrame:host.bounds];
+        UIBlurEffect *blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThickMaterial];
+        UIView *cover = [[UIVisualEffectView alloc] initWithEffect:blur];
+        if (UIAccessibilityIsReduceTransparencyEnabled()) {
+            cover.backgroundColor = UIColor.systemBackgroundColor;
+        }
         cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        cover.backgroundColor = UIColor.systemBackgroundColor;
         cover.accessibilityViewIsModal = YES;
         cover.layer.zPosition = 1000;
-
-        UIButton *unlock = [UIButton buttonWithType:UIButtonTypeSystem];
-        unlock.translatesAutoresizingMaskIntoConstraints = NO;
-        unlock.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
-        unlock.titleLabel.adjustsFontForContentSizeCategory = YES;
-        __weak KyoTokPrivacyScreen *weakState = state;
-        [unlock addAction:[UIAction actionWithHandler:^(__unused UIAction *action) {
-            KyoTokPrivacyScreen *current = weakState;
-            current.awaitingRetry = NO;
-            KyoTokRequestPrivacyAuthentication(current);
-        }] forControlEvents:UIControlEventTouchUpInside];
-        [cover addSubview:unlock];
-        [NSLayoutConstraint activateConstraints:@[
-            [unlock.centerXAnchor constraintEqualToAnchor:cover.centerXAnchor],
-            [unlock.centerYAnchor constraintEqualToAnchor:cover.centerYAnchor],
-        ]];
         state.cover = cover;
-        state.unlock = unlock;
     }
     if (state.cover.superview != host) {
         [host endEditing:YES];
         state.cover.frame = host.bounds;
         [host addSubview:state.cover];
     }
-    [state.unlock setTitle:KyoTokTr(@"Разблокировать сообщения") forState:UIControlStateNormal];
-    state.unlock.enabled = !state.context;
+}
+
+static void KyoTokUpdatePrivacyCovers(void) {
+    for (KyoTokPrivacyScreen *state in KyoTokPrivacyScreens.allObjects) KyoTokUpdatePrivacyCover(state);
+}
+
+static KyoTokPrivacyScreen *KyoTokVisiblePrivacyScreen(void) {
+    KyoTokPrivacyScreen *inbox = nil;
+    for (KyoTokPrivacyScreen *state in KyoTokPrivacyScreens.allObjects) {
+        UIView *view = state.controller.viewIfLoaded;
+        if (!state.visible || state.departing || !view.window) continue;
+        // A chat can appear inside a panel over an Inbox widget that stays visible.
+        if (KyoTokIsChat(state.controller)) return state;
+        UITabBarController *tabs = state.controller.tabBarController;
+        if (!tabs.selectedViewController || KyoTokContainsPrivateTab(tabs.selectedViewController)) inbox = state;
+    }
+    return inbox;
 }
 
 static void KyoTokRejectPrivacyAuthentication(KyoTokPrivacyScreen *state) {
-    state.awaitingRetry = YES;
-    KyoTokUpdatePrivacyCover(state);
+    state.leavingAfterFailure = YES;
+    UITabBarController *tabs = state.controller.tabBarController;
+    KyoTokPrivacyBackingOut = YES;
     if (state.panelContainer) {
-        [state.panelContainer dismissAnimated:YES completion:nil];
+        [state.panelContainer dismissAnimated:NO completion:nil];
     } else {
         KyoTokLeaveLockedScreen(state.controller);
     }
+    // A canceled chat on a locked Inbox tab must not immediately prompt again.
+    if (KyoTokContainsPrivateTab(tabs.selectedViewController)) KyoTokSelectPublicTab(tabs);
+    KyoTokPrivacyBackingOut = NO;
 }
 
-static void KyoTokRequestPrivacyAuthentication(KyoTokPrivacyScreen *state) {
-    if (!state.visible || state.awaitingRetry || !state.controller.viewIfLoaded.window ||
-        !KyoTokPrivacyLockEnabled() || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
-    if (state.authorized) {
-        KyoTokUpdatePrivacyCover(state);
-        return;
-    }
-    if (KyoTokAuthenticatingScreen) return;
+static void KyoTokRequestPrivacyAuthentication(void) {
+    if (KyoTokPrivacyBackingOut || KyoTokPrivacyContext || KyoTokPrivateSessionAuthorized ||
+        !KyoTokPrivacyLockEnabled() ||
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    KyoTokPrivacyScreen *state = KyoTokVisiblePrivacyScreen();
+    if (!state.appeared || state.leavingAfterFailure) return;
     for (UIViewController *parent = state.controller; parent; parent = parent.parentViewController) {
         if (parent.presentedViewController && !parent.presentedViewController.isBeingDismissed) return;
     }
@@ -200,31 +208,33 @@ static void KyoTokRequestPrivacyAuthentication(KyoTokPrivacyScreen *state) {
     BOOL noDeviceCredential;
     if (!KyoTokAuthenticationPolicy(context, &policy, &noDeviceCredential)) {
         if (noDeviceCredential) {
-            state.authorized = YES;
-            KyoTokUpdatePrivacyCover(state);
+            KyoTokPrivateSessionAuthorized = YES;
+            KyoTokUpdatePrivacyCovers();
         } else {
             KyoTokRejectPrivacyAuthentication(state);
         }
         return;
     }
 
+    KyoTokPrivacyContext = context;
     KyoTokAuthenticatingScreen = state;
-    state.context = context;
-    KyoTokUpdatePrivacyCover(state);
-    __weak KyoTokPrivacyScreen *weakState = state;
     __weak LAContext *weakContext = context;
-    [context evaluatePolicy:policy localizedReason:KyoTokTr(@"Открыть Входящие и переписку") reply:^(BOOL success, __unused NSError *error) {
+    [context evaluatePolicy:policy localizedReason:KyoTokTr(@"Открыть «Входящие» и переписку") reply:^(BOOL success, __unused NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            KyoTokPrivacyScreen *current = weakState;
             LAContext *evaluated = weakContext;
-            if (!evaluated || current.context != evaluated) return;
-            KyoTokCancelPrivacyAuthentication(current);
-            if (!current.visible || !KyoTokPrivacyLockEnabled()) return;
+            if (!evaluated || KyoTokPrivacyContext != evaluated) return;
+            KyoTokPrivacyScreen *current = KyoTokAuthenticatingScreen;
+            KyoTokPrivacyContext = nil;
+            KyoTokAuthenticatingScreen = nil;
+
+            KyoTokPrivacyScreen *front = KyoTokVisiblePrivacyScreen();
+            if (!front || !KyoTokPrivacyLockEnabled()) return;
             if (success) {
-                current.authorized = YES;
-                KyoTokUpdatePrivacyCover(current);
-            } else {
-                KyoTokRejectPrivacyAuthentication(current);
+                KyoTokPrivateSessionAuthorized = YES;
+                KyoTokPrivacyCoverForSnapshot = NO;
+                KyoTokUpdatePrivacyCovers();
+            } else if (current.visible) {
+                KyoTokRejectPrivacyAuthentication(front);
             }
         });
     }];
@@ -232,35 +242,41 @@ static void KyoTokRequestPrivacyAuthentication(KyoTokPrivacyScreen *state) {
 
 static void KyoTokPrivacyWillAppear(UIViewController *controller) {
     KyoTokPrivacyScreen *state = KyoTokPrivacyState(controller);
-    if (!state.visible) state.awaitingRetry = NO;
-    if (KyoTokPrivacyLockEnabled()) [controller loadViewIfNeeded];
+    if (!state.visible) state.leavingAfterFailure = NO;
+    state.visible = YES;
+    state.departing = NO;
     KyoTokUpdatePrivacyCover(state);
 }
 
 static void KyoTokPrivacyDidAppear(UIViewController *controller) {
-    KyoTokPrivacyScreen *state = KyoTokPrivacyState(controller);
-    state.visible = YES;
-    KyoTokUpdatePrivacyCover(state);
-    KyoTokRequestPrivacyAuthentication(state);
+    KyoTokPrivacyWillAppear(controller);
+    KyoTokPrivacyScreen *state = objc_getAssociatedObject(controller, &KyoTokPrivacyScreenKey);
+    state.appeared = YES;
+    KyoTokRequestPrivacyAuthentication();
 }
 
 static void KyoTokPrivacyWillDisappear(UIViewController *controller) {
-    KyoTokPrivacyScreen *state = KyoTokPrivacyState(controller);
-    state.visible = NO;
-    state.authorized = NO;
-    KyoTokCancelPrivacyAuthentication(state);
+    KyoTokPrivacyScreen *state = objc_getAssociatedObject(controller, &KyoTokPrivacyScreenKey);
+    state.appeared = NO;
+    state.departing = YES;
+    if (state && KyoTokAuthenticatingScreen == state) KyoTokCancelPrivacyAuthentication();
+}
+
+static void KyoTokRelockPrivateSession(void) {
+    KyoTokCancelPrivacyAuthentication();
+    KyoTokPrivateSessionAuthorized = NO;
+    KyoTokUpdatePrivacyCovers();
 }
 
 static void KyoTokPrivacyDidDisappear(UIViewController *controller) {
-    KyoTokPrivacyScreen *state = KyoTokPrivacyState(controller);
+    KyoTokPrivacyScreen *state = objc_getAssociatedObject(controller, &KyoTokPrivacyScreenKey);
     KyoTokPrivacyWillDisappear(controller);
+    state.visible = NO;
     KyoTokUpdatePrivacyCover(state);
 
-    // A previous private screen can become visible before the dismissed one finishes disappearing.
+    if (!KyoTokVisiblePrivacyScreen()) KyoTokRelockPrivateSession();
     dispatch_async(dispatch_get_main_queue(), ^{
-        for (KyoTokPrivacyScreen *visible in KyoTokPrivacyScreens.allObjects) {
-            if (visible.visible) KyoTokRequestPrivacyAuthentication(visible);
-        }
+        KyoTokRequestPrivacyAuthentication();
     });
 }
 
@@ -269,12 +285,17 @@ static void KyoTokPrivacyDidDisappear(UIViewController *controller) {
 %hook TTKTabBarController
 
 - (void)setSelectedIndex:(NSInteger)index {
-    KyoTokRememberPublicTab((UITabBarController *)self);
+    UITabBarController *tabs = (UITabBarController *)self;
+    KyoTokRememberPublicTab(tabs);
     %orig(index);
-    KyoTokRememberPublicTab((UITabBarController *)self);
+    KyoTokRememberPublicTab(tabs);
+    if (!KyoTokContainsPrivateTab(tabs.selectedViewController) && !KyoTokVisiblePrivacyScreen()) {
+        KyoTokRelockPrivateSession();
+    }
 }
 
 - (void)updateTabStatusWithSelectedTab:(id)tab allowsRepeatSelect:(BOOL)repeat {
+    KyoTokRememberPublicTab((UITabBarController *)self);
     %orig(tab, repeat);
     KyoTokRememberPublicTab((UITabBarController *)self);
 }
@@ -286,7 +307,7 @@ static void KyoTokPrivacyDidDisappear(UIViewController *controller) {
 - (void)viewWillAppear:(BOOL)animated {
     KyoTokPrivacyWillAppear(self);
     %orig(animated);
-    KyoTokUpdatePrivacyCover(KyoTokPrivacyState(self));
+    KyoTokUpdatePrivacyCover(objc_getAssociatedObject(self, &KyoTokPrivacyScreenKey));
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -306,21 +327,12 @@ static void KyoTokPrivacyDidDisappear(UIViewController *controller) {
 
 %end
 
-%hook TTKInboxNavigationController
-
-- (void)pushViewController:(UIViewController *)controller animated:(BOOL)animated {
-    if (KyoTokIsChat(controller)) KyoTokPrivacyWillAppear(controller);
-    %orig(controller, animated);
-}
-
-%end
-
 %hook AWEIMMessageBaseViewController
 
 - (void)viewWillAppear:(BOOL)animated {
     KyoTokPrivacyWillAppear(self);
     %orig(animated);
-    KyoTokUpdatePrivacyCover(KyoTokPrivacyState(self));
+    KyoTokUpdatePrivacyCover(objc_getAssociatedObject(self, &KyoTokPrivacyScreenKey));
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -374,40 +386,36 @@ void KyoTokInitPrivacyLock(void) {
     KyoTokPrivacyScreens = [NSHashTable weakObjectsHashTable];
     %init(PrivacyLockHooks);
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-    for (NSString *name in @[ UIApplicationWillResignActiveNotification, UISceneWillDeactivateNotification ]) {
+    for (NSNotificationName name in @[ UIApplicationWillResignActiveNotification, UISceneWillDeactivateNotification ]) {
         [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
-            for (KyoTokPrivacyScreen *state in KyoTokPrivacyScreens.allObjects) {
-                state.authorized = NO;
-                if (state.visible) KyoTokUpdatePrivacyCover(state);
+            if (KyoTokPrivateSessionAuthorized && !KyoTokPrivacyContext) {
+                KyoTokPrivacyCoverForSnapshot = YES;
+                KyoTokUpdatePrivacyCovers();
             }
         }];
     }
-    for (NSString *name in @[ UIApplicationDidEnterBackgroundNotification, UISceneDidEnterBackgroundNotification ]) {
+    for (NSNotificationName name in @[ UIApplicationDidEnterBackgroundNotification, UISceneDidEnterBackgroundNotification ]) {
         [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
-            for (KyoTokPrivacyScreen *state in KyoTokPrivacyScreens.allObjects) {
-                KyoTokCancelPrivacyAuthentication(state);
-                state.authorized = NO;
-                state.awaitingRetry = NO;
-                if (state.visible) KyoTokUpdatePrivacyCover(state);
-            }
+            KyoTokPrivacyCoverForSnapshot = YES;
+            KyoTokRelockPrivateSession();
         }];
     }
-    for (NSString *name in @[ UIApplicationDidBecomeActiveNotification, UISceneDidActivateNotification ]) {
+    for (NSNotificationName name in @[ UIApplicationDidBecomeActiveNotification, UISceneDidActivateNotification ]) {
         [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
-            for (KyoTokPrivacyScreen *state in KyoTokPrivacyScreens.allObjects) {
-                if (state.visible) KyoTokRequestPrivacyAuthentication(state);
-            }
+            KyoTokPrivacyCoverForSnapshot = NO;
+            KyoTokUpdatePrivacyCovers();
+            KyoTokRequestPrivacyAuthentication();
         }];
     }
-    [center addObserverForName:KyoTokSettingsDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+    [center addObserverForName:KyoTokSettingsDidChangeNotification object:nil queue:NSOperationQueue.mainQueue
+                   usingBlock:^(NSNotification *note) {
         NSString *changed = note.userInfo[KyoTokChangedSettingKey];
         if (![@[ @"lock_settings_faceid", @"__restore__", @"__reset__" ] containsObject:changed ?: @""]) return;
-        for (KyoTokPrivacyScreen *state in KyoTokPrivacyScreens.allObjects) {
-            if (!KyoTokPrivacyLockEnabled()) {
-                KyoTokCancelPrivacyAuthentication(state);
-                state.authorized = NO;
-            }
-            if (state.visible) KyoTokUpdatePrivacyCover(state);
+        if (!KyoTokPrivacyLockEnabled()) {
+            KyoTokCancelPrivacyAuthentication();
+            KyoTokPrivateSessionAuthorized = NO;
         }
+        KyoTokUpdatePrivacyCovers();
+        KyoTokRequestPrivacyAuthentication();
     }];
 }
