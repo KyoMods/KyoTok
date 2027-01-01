@@ -417,11 +417,23 @@ void KyoTokScheduleFeedRefresh(BOOL fullNetworkRefresh, NSString *toastText) {
 }
 
 void KyoTokHandleSettingChanged(NSString *changed) {
-    if ([changed isEqualToString:@"anti_revoke_dm"] || [changed isEqualToString:@"__reset__"]) {
+    BOOL restored = [changed isEqualToString:@"__restore__"];
+    if (restored || [changed isEqualToString:@"anti_revoke_dm"] || [changed isEqualToString:@"__reset__"]) {
         KyoTokRefreshAntiRevokeBadges();
     }
     KyoTokApplyLiveVisualSettings();
     if (!changed.length) return;
+    if (restored) {
+        KyoTokApplyLivePlaybackRate();
+        KyoTokApplyLiveVideoEngineSettings();
+        if ([KyoTokSettings boolForKey:@"background_play"]) KyoTokEnsureBackgroundAudioSession();
+        if (![KyoTokSettings boolForKey:@"mute_on_launch"]) KyoTokDisarmLaunchMute(NO);
+        KyoTokApplyTabBarGlassToAll(NO);
+        KyoTokRefreshActiveVideoButtons();
+        KyoTokScheduleAutoStreakCheck();
+        KyoTokScheduleFeedRefresh(YES, nil);
+        return;
+    }
 
     if ([changed isEqualToString:@"remember_speed"] ||
         [changed isEqualToString:@"playback_rate"]) {

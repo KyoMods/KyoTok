@@ -2125,24 +2125,203 @@ static NSString *KyoTokCachedLanguageCode = nil;
     return cached;
 }
 
+static void KyoTokInvalidateSettingsCaches(void) {
+    KyoTokCachedRegionCode = nil;
+    KyoTokCachedAccentID = nil;
+    KyoTokCachedPetID = nil;
+    KyoTokCachedAvatarShapeID = nil;
+    KyoTokCachedAppIconID = nil;
+    KyoTokCachedProfileEffectID = nil;
+    KyoTokCachedNickGradientID = nil;
+    KyoTokCachedNickGradientScope = nil;
+    KyoTokCachedCustomNickOption = nil;
+    KyoTokCachedVisualStreakDays = 0;
+    KyoTokCachedVisualStreakMode = nil;
+    KyoTokCachedHoldSpeed = 0;
+    KyoTokCachedFeedStopWords = nil;
+    KyoTokCachedFeedStopWordTokens = nil;
+    KyoTokCachedFeedMaxDuration = -1;
+    KyoTokCachedLanguageCode = nil;
+}
+
+#pragma mark - Settings backup
+
+const NSUInteger KyoTokSettingsBackupMaxBytes = 128 * 1024;
+
+typedef id (^KyoTokBackupValidator)(id value);
+
+static BOOL KyoTokBackupBoolean(id value) {
+    return [value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID();
+}
+
+static KyoTokBackupValidator KyoTokBackupChoice(NSArray<NSString *> *choices) {
+    return ^id(id value) {
+        return [value isKindOfClass:NSString.class] && [choices containsObject:value] ? value : nil;
+    };
+}
+
+static KyoTokBackupValidator KyoTokBackupNumber(double min, double max, BOOL integer) {
+    return ^id(id value) {
+        if (![value isKindOfClass:NSNumber.class] || KyoTokBackupBoolean(value)) return nil;
+        double number = [value doubleValue];
+        return isfinite(number) && number >= min && number <= max && (!integer || trunc(number) == number) ? value : nil;
+    };
+}
+
+static KyoTokBackupValidator KyoTokBackupText(NSUInteger limit) {
+    return ^id(id value) { return [value isKindOfClass:NSString.class] && [value length] <= limit ? value : nil; };
+}
+
+static NSDictionary<NSString *, KyoTokBackupValidator> *KyoTokBackupRules(void) {
+    static NSDictionary *rules;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        id flag = ^id(id value) { return KyoTokBackupBoolean(value) ? value : nil; };
+        NSArray *accents = [[KyoTokSettings allAccents] valueForKey:@"identifier"];
+        NSArray *gradients = [[KyoTokSettings allNickGradients] valueForKey:@"identifier"];
+        rules = @{
+            KyoTokValuesDefaultsKey: ^id(id value) {
+                if (![value isKindOfClass:NSDictionary.class]) return nil;
+                for (id key in value) {
+                    if (![key isKindOfClass:NSString.class] || ![KyoTokSettings itemForID:key] || !KyoTokBackupBoolean(value[key])) return nil;
+                }
+                if ([value[@"liquid_glass_tabbar"] boolValue] && [value[@"tabbar_matte_blur"] boolValue]) return nil;
+                return value;
+            },
+            KyoTokQuickIDsDefaultsKey: ^id(id value) {
+                if (![value isKindOfClass:NSArray.class] || [value count] > KyoTokMaxQuickSettings) return nil;
+                NSMutableSet *seen = [NSMutableSet set];
+                for (id key in value) {
+                    if (![key isKindOfClass:NSString.class] || ![KyoTokSettings itemForID:key] || [seen containsObject:key]) return nil;
+                    [seen addObject:key];
+                }
+                return value;
+            },
+            KyoTokLanguageDefaultsKey: KyoTokBackupChoice(@[ @"en", @"ru" ]),
+            KyoTokRegionCodeDefaultsKey: KyoTokBackupChoice([[KyoTokSettings allRegions] valueForKey:@"code"]),
+            KyoTokAccentIDDefaultsKey: KyoTokBackupChoice(accents),
+            KyoTokPetIDDefaultsKey: KyoTokBackupChoice([[KyoTokSettings allPets] valueForKey:@"identifier"]),
+            KyoTokAvatarShapeIDDefaultsKey: KyoTokBackupChoice([[KyoTokSettings allAvatarShapes] valueForKey:@"identifier"]),
+            KyoTokAppIconIDDefaultsKey: KyoTokBackupChoice([[KyoTokSettings allAppIcons] valueForKey:@"identifier"]),
+            KyoTokProfileEffectIDDefaultsKey: KyoTokBackupChoice([[KyoTokSettings allProfileEffects] valueForKey:@"identifier"]),
+            KyoTokNickGradientIDDefaultsKey: KyoTokBackupChoice([gradients arrayByAddingObject:@"custom"]),
+            KyoTokNickGradientScopeDefaultsKey: KyoTokBackupChoice(@[ @"all", @"mine" ]),
+            KyoTokCustomNickColorsDefaultsKey: ^id(id value) { return KyoTokNormalizedNickColors(value); },
+            KyoTokVisualStreakModeDefaultsKey: KyoTokBackupChoice(@[ @"all", @"existing" ]),
+            KyoTokVisualStreakDaysDefaultsKey: KyoTokBackupNumber(1, 99999, YES),
+            KyoTokStreakModeDefaultsKey: KyoTokBackupChoice(@[ @"emoji", @"sticker" ]),
+            KyoTokStreakEmojiDefaultsKey: KyoTokBackupText(64),
+            KyoTokStreakStickerIDDefaultsKey: KyoTokBackupText(512),
+            KyoTokStreakStickerNameDefaultsKey: KyoTokBackupText(512),
+            KyoTokStreakStickerURLDefaultsKey: ^id(id value) {
+                if (![value isKindOfClass:NSString.class] || [value length] > 8192) return nil;
+                NSURL *url = [NSURL URLWithString:value];
+                return url.host.length && !url.user && !url.password && [url.scheme.lowercaseString isEqualToString:@"https"] ? value : nil;
+            },
+            KyoTokSavedSpeedDefaultsKey: KyoTokBackupNumber(0.5, 3.0, NO),
+            KyoTokHoldSpeedDefaultsKey: KyoTokBackupNumber(1.5, 3.0, NO),
+            KyoTokFeedStopWordsDefaultsKey: KyoTokBackupText(32768),
+            KyoTokFeedMaxDurationDefaultsKey: KyoTokBackupNumber(0, 3600, YES),
+            KyoTokScreenTimeLimitDefaultsKey: KyoTokBackupNumber(0, 1440, YES),
+            KyoTokPetPosXDefaultsKey: KyoTokBackupNumber(0, 1, NO),
+            KyoTokPetPosYDefaultsKey: KyoTokBackupNumber(0, 1, NO),
+            KyoTokTabGlassStyleKey: KyoTokBackupChoice(@[ @"clear", @"regular" ]),
+            KyoTokTabGlassThemeKey: KyoTokBackupChoice(@[ @"auto", @"dark", @"light" ]),
+            KyoTokTabGlassTintIDKey: KyoTokBackupChoice([accents arrayByAddingObject:@"none"]),
+            KyoTokTabGlassTintAlphaKey: KyoTokBackupNumber(0, 0.45, NO),
+            KyoTokTabGlassRadiusKey: ^id(id value) {
+                if (KyoTokBackupNumber(0, 0, NO)(value)) return value;
+                return KyoTokBackupNumber(16.0, 34.0, NO)(value);
+            },
+            KyoTokTabGlassShadowKey: flag,
+            KyoTokTabGlassPillKey: flag,
+            KyoTokTabGlassPillAlphaKey: KyoTokBackupNumber(0.08, 0.45, NO),
+            KyoTokTabGlassAutoFitKey: flag,
+            KyoTokLiquidSuiteExpandedKey: flag,
+        };
+    });
+    return rules;
+}
+
+static NSError *KyoTokBackupError(NSString *message) {
+    return [NSError errorWithDomain:@"app.kyotok.settings-backup" code:1
+                            userInfo:@{ NSLocalizedDescriptionKey: KyoTokTr(message) }];
+}
+
++ (NSData *)settingsBackupDataWithError:(NSError **)error {
+    NSMutableDictionary *values = [NSMutableDictionary dictionary];
+    NSDictionary<NSString *, KyoTokBackupValidator> *rules = KyoTokBackupRules();
+    @synchronized(self) {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        for (NSString *key in rules) {
+            if ([key isEqualToString:KyoTokValuesDefaultsKey]) continue;
+            id raw = [defaults objectForKey:key];
+            if (!raw) continue;
+            id value = rules[key](raw);
+            if (!value) {
+                if (error) *error = KyoTokBackupError(@"Не удалось записать настройки в резервную копию");
+                return nil;
+            }
+            values[key] = value;
+        }
+        NSMutableDictionary *toggles = [NSMutableDictionary dictionary];
+        for (KyoTokSettingItem *item in [self allItems]) toggles[item.identifier] = @([self boolForKey:item.identifier]);
+        values[KyoTokValuesDefaultsKey] = toggles;
+    }
+    NSData *data = [NSJSONSerialization dataWithJSONObject:@{ @"format": @"KyoTok Settings", @"version": @1, @"settings": values }
+                                                   options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:NULL];
+    if (!data || data.length > KyoTokSettingsBackupMaxBytes) {
+        if (error) *error = KyoTokBackupError(@"Не удалось записать настройки в резервную копию");
+        return nil;
+    }
+    return data;
+}
+
++ (BOOL)restoreSettingsBackupData:(NSData *)data error:(NSError **)error {
+    id root = data.length && data.length <= KyoTokSettingsBackupMaxBytes
+        ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+    if (![root isKindOfClass:NSDictionary.class] || [root count] != 3 ||
+        ![root[@"format"] isEqual:@"KyoTok Settings"] || !KyoTokBackupNumber(1, 1, YES)(root[@"version"]) ||
+        ![root[@"settings"] isKindOfClass:NSDictionary.class]) {
+        if (error) *error = KyoTokBackupError(@"Некорректная или неподдерживаемая резервная копия");
+        return NO;
+    }
+    NSDictionary *incoming = root[@"settings"];
+    NSDictionary<NSString *, KyoTokBackupValidator> *rules = KyoTokBackupRules();
+    NSMutableDictionary *validated = [NSMutableDictionary dictionaryWithCapacity:incoming.count];
+    for (NSString *key in incoming) {
+        KyoTokBackupValidator validator = rules[key];
+        id value = validator ? validator(incoming[key]) : nil;
+        if (!value) {
+            if (error) *error = KyoTokBackupError(@"Резервная копия содержит недопустимые настройки");
+            return NO;
+        }
+        validated[key] = value;
+    }
+    if (!validated[KyoTokValuesDefaultsKey] ||
+        (validated[KyoTokPetPosXDefaultsKey] == nil) != (validated[KyoTokPetPosYDefaultsKey] == nil)) {
+        if (error) *error = KyoTokBackupError(@"Резервная копия содержит недопустимые настройки");
+        return NO;
+    }
+
+    @synchronized(self) {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        for (NSString *key in rules) {
+            id value = validated[key];
+            if (value) [defaults setObject:value forKey:key];
+            else [defaults removeObjectForKey:key];
+        }
+        [[self valuesCache] setDictionary:validated[KyoTokValuesDefaultsKey]];
+        KyoTokInvalidateSettingsCaches();
+    }
+    KyoTokPostSettingChange(@"__restore__");
+    return YES;
+}
+
 + (void)resetAll {
     @synchronized(self) {
         [[self valuesCache] removeAllObjects];
-        KyoTokCachedRegionCode = @"";
-        KyoTokCachedAccentID = @"silver";
-        KyoTokCachedPetID = @"cat";
-        KyoTokCachedAvatarShapeID = @"circle";
-        KyoTokCachedAppIconID = @"KyoTokIcon_Classic";
-        KyoTokCachedProfileEffectID = @"none";
-        KyoTokCachedNickGradientID = @"sunset";
-        KyoTokCachedNickGradientScope = @"all";
-        KyoTokCachedCustomNickOption = nil;
-        KyoTokCachedVisualStreakDays = 100;
-        KyoTokCachedVisualStreakMode = @"all";
-        KyoTokCachedHoldSpeed = 2.0;
-        KyoTokCachedFeedStopWords = @"";
-        KyoTokCachedFeedStopWordTokens = @[];
-        KyoTokCachedFeedMaxDuration = 0;
+        KyoTokInvalidateSettingsCaches();
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         [defaults removeObjectForKey:KyoTokValuesDefaultsKey];
         [defaults removeObjectForKey:KyoTokQuickIDsDefaultsKey];

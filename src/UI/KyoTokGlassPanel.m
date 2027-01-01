@@ -3,6 +3,7 @@
 #import "KyoTokMediaExport.h"
 #import "KyoTokScreenTime.h"
 #import <LocalAuthentication/LocalAuthentication.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 @interface KyoTokGlassPanel ()
 @property (nonatomic, strong) LAContext *settingsAuthentication;
@@ -590,6 +591,7 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
     }
     if (self.activeSectionID == nil && changed.length > 0 &&
         ![changed isEqualToString:@"__reset__"] &&
+        ![changed isEqualToString:@"__restore__"] &&
         ![changed isEqualToString:@"accent_color"]) {
         [self refreshHomeSectionCounts];
         return;
@@ -616,6 +618,7 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
         return;
     }
     if ([changed isEqualToString:@"__reset__"] ||
+        [changed isEqualToString:@"__restore__"] ||
         [changed isEqualToString:@"accent_color"] ||
         (([changed isEqualToString:@"pet_id"] ||
           [changed isEqualToString:@"avatar_shape"] ||
@@ -648,6 +651,93 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
 
 - (void)handleLocalAudioTap:(UIControl *)sender {
     KyoTokPresentLocalAudioPicker(self.window.rootViewController, sender);
+}
+
+- (void)handleSettingsExportTap:(UIControl *)sender {
+    UIViewController *presenter = self.window.rootViewController;
+    if (!presenter || presenter.presentedViewController) return;
+    NSError *error = nil;
+    NSData *data = [KyoTokSettings settingsBackupDataWithError:&error];
+    if (!data) {
+        [KyoTokGlassPanel showToast:error.localizedDescription];
+        return;
+    }
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSURL *directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+                        URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    NSURL *output = [directory URLByAppendingPathComponent:@"KyoTok Settings.json"];
+    if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL] ||
+        ![data writeToURL:output options:NSDataWritingAtomic error:NULL]) {
+        [files removeItemAtURL:directory error:NULL];
+        [KyoTokGlassPanel showToast:KyoTokTr(@"Не удалось записать настройки в резервную копию")];
+        return;
+    }
+    UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:@[ output ] applicationActivities:nil];
+    KyoTokAnchorPopover(sheet.popoverPresentationController, presenter, sender);
+    sheet.completionWithItemsHandler = ^(__unused UIActivityType activity, __unused BOOL completed,
+                                         __unused NSArray *items, NSError *shareError) {
+        [files removeItemAtURL:directory error:NULL];
+        if (shareError) [KyoTokGlassPanel showToast:KyoTokTr(@"Не удалось экспортировать файл")];
+    };
+    [presenter presentViewController:sheet animated:YES completion:nil];
+}
+
+static void KyoTokApplyRestoredAppIcon(void) {
+    UIApplication *app = UIApplication.sharedApplication;
+    KyoTokAppIconOption *icon = [KyoTokSettings activeAppIconOption];
+    KyoTokAppIconOption *previous = [KyoTokSettings appIconForBundleName:app.alternateIconName];
+    if (app.alternateIconName == icon.bundleIconName || [app.alternateIconName isEqualToString:icon.bundleIconName]) {
+        [KyoTokGlassPanel showToast:KyoTokTr(@"Настройки восстановлены")];
+        return;
+    }
+    if (!app.supportsAlternateIcons) {
+        [KyoTokSettings setSelectedAppIconID:previous.identifier];
+        [KyoTokGlassPanel showToast:KyoTokTr(@"Настройки восстановлены, но iOS не сменила иконку")];
+        return;
+    }
+    [app setAlternateIconName:icon.bundleIconName completionHandler:^(NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (error && [[KyoTokSettings selectedAppIconID] isEqualToString:icon.identifier]) {
+                [KyoTokSettings setSelectedAppIconID:previous.identifier];
+            }
+            [KyoTokGlassPanel showToast:KyoTokTr(error ? @"Настройки восстановлены, но iOS не сменила иконку"
+                                                       : @"Настройки восстановлены")];
+        });
+    }];
+}
+
+- (void)handleSettingsImportTap {
+    __weak typeof(self) weakSelf = self;
+    KyoTokPickFile(self.window.rootViewController, @[ UTTypeJSON ], ^(NSURL *url) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            BOOL scoped = [url startAccessingSecurityScopedResource];
+            NSNumber *regular = nil;
+            [url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL];
+            NSFileHandle *handle = regular.boolValue ? [NSFileHandle fileHandleForReadingFromURL:url error:NULL] : nil;
+            NSData *data = [handle readDataUpToLength:KyoTokSettingsBackupMaxBytes + 1 error:NULL];
+            [handle closeAndReturnError:NULL];
+            if (scoped) [url stopAccessingSecurityScopedResource];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                KyoTokGlassPanel *panel = weakSelf;
+                UIViewController *presenter = panel.window.rootViewController;
+                if (!panel.panelVisible || !presenter || presenter.presentedViewController) return;
+                if (!data.length || data.length > KyoTokSettingsBackupMaxBytes) {
+                    [KyoTokGlassPanel showToast:KyoTokTr(@"Не удалось прочитать файл настроек")];
+                    return;
+                }
+                UIAlertController *alert = [UIAlertController alertControllerWithTitle:KyoTokTr(@"Импорт настроек")
+                    message:KyoTokTr(@"Заменить текущие настройки данными из резервной копии?") preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:KyoTokTr(@"Отмена") style:UIAlertActionStyleCancel handler:nil]];
+                [alert addAction:[UIAlertAction actionWithTitle:KyoTokTr(@"Восстановить")
+                                                         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+                    NSError *error = nil;
+                    if ([KyoTokSettings restoreSettingsBackupData:data error:&error]) KyoTokApplyRestoredAppIcon();
+                    else [KyoTokGlassPanel showToast:error.localizedDescription];
+                }]];
+                [presenter presentViewController:alert animated:YES completion:nil];
+            });
+        });
+    });
 }
 
 - (void)handleScreenTimeChange:(__unused NSNotification *)note {

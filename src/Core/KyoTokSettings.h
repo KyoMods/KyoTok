@@ -7,6 +7,7 @@ extern NSString * const KyoTokChangedSettingKey;
 extern NSNotificationName const KyoTokPetEventNotification;
 extern NSString * const KyoTokPetEventKey;
 extern const NSUInteger KyoTokMaxQuickSettings;
+extern const NSUInteger KyoTokSettingsBackupMaxBytes;
 
 @interface KyoTokSectionInfo : NSObject
 @property (nonatomic, copy, readonly) NSString *identifier;
@@ -254,5 +255,7 @@ extern CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) CF_
 + (NSString *)modVersion;
 + (NSString *)tiktokVersion;
 
++ (NSData *)settingsBackupDataWithError:(NSError **)error;
++ (BOOL)restoreSettingsBackupData:(NSData *)data error:(NSError **)error;
 + (void)resetAll;
 @end

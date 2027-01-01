@@ -242,6 +242,8 @@ FOUNDATION_EXTERN CGAffineTransform KyoTokAnchoredStartTransform(UIView *sourceV
 - (void)handleClearSavedDMsTap;
 @property (nonatomic, weak) KyoTokNavRow *screenTimeRow;
 - (void)handleScreenTimeLimitTap;
+- (void)handleSettingsExportTap:(UIControl *)sender;
+- (void)handleSettingsImportTap;
 - (void)handleAccentSwatchTap:(UIButton *)sender;
 - (void)handleLanguageSegmentTap:(UIButton *)sender;
 - (void)handleShowOnboardingTap;

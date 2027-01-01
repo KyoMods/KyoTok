@@ -2003,7 +2003,15 @@ static NSString *KyoTokPreviewDisplayName(void) {
                                                      valueActive:YES trailingSymbol:@"chevron.right" showSeparator:YES];
     [usage addTarget:self action:@selector(handleScreenTimeLimitTap) forControlEvents:UIControlEventTouchUpInside];
     self.screenTimeRow = usage;
-    UIView *card = [self buildGroupCardWithViews:@[ usage, infoRow, onboardingRow, resetButton ]];
+    KyoTokNavRow *exportRow = [[KyoTokNavRow alloc] initWithSymbol:@"square.and.arrow.up"
+        title:KyoTokTr(@"Экспорт настроек") subtitle:KyoTokTr(@"Поделиться резервной копией JSON")
+        value:nil valueActive:NO trailingSymbol:@"chevron.right" showSeparator:YES];
+    [exportRow addTarget:self action:@selector(handleSettingsExportTap:) forControlEvents:UIControlEventTouchUpInside];
+    KyoTokNavRow *importRow = [[KyoTokNavRow alloc] initWithSymbol:@"square.and.arrow.down"
+        title:KyoTokTr(@"Импорт настроек") subtitle:KyoTokTr(@"Восстановить из файла JSON")
+        value:nil valueActive:NO trailingSymbol:@"chevron.right" showSeparator:YES];
+    [importRow addTarget:self action:@selector(handleSettingsImportTap) forControlEvents:UIControlEventTouchUpInside];
+    UIView *card = [self buildGroupCardWithViews:@[ usage, exportRow, importRow, infoRow, onboardingRow, resetButton ]];
     [self.contentStack addArrangedSubview:card];
 }
 

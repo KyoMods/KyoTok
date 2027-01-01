@@ -178,6 +178,18 @@ static NSDictionary<NSString *, NSString *> *KyoTokEnglishTable(void) {
             @"Матовая подложка под нижним баром": @"Frosted backdrop under the bottom bar",
 
             // System items
+            @"Экспорт настроек": @"Export Settings",
+            @"Поделиться резервной копией JSON": @"Share a JSON backup",
+            @"Импорт настроек": @"Import Settings",
+            @"Восстановить из файла JSON": @"Restore from a JSON file",
+            @"Заменить текущие настройки данными из резервной копии?": @"Replace your current settings with this backup?",
+            @"Восстановить": @"Restore",
+            @"Настройки восстановлены": @"Settings restored",
+            @"Настройки восстановлены, но iOS не сменила иконку": @"Settings restored. iOS couldn’t change the app icon.",
+            @"Не удалось прочитать файл настроек": @"Couldn’t read the settings file",
+            @"Не удалось записать настройки в резервную копию": @"Couldn’t write the settings backup",
+            @"Некорректная или неподдерживаемая резервная копия": @"Invalid or unsupported settings backup",
+            @"Резервная копия содержит недопустимые настройки": @"The backup contains invalid settings",
             @"Экранное время сегодня": @"Screen Time Today",
             @"Дневной лимит: %ld мин": @"Daily limit: %ld min",
             @"Дневной лимит выключен": @"Daily limit off",
