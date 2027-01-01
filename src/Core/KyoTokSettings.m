@@ -555,7 +555,7 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
             [KyoTokSettingItem itemWithID:@"media_export"
                                 sectionID:@"download"
                                     title:@"Меню скачивания"
-                                 subtitle:@"Выбирать качество видео и сохранять фото или свой оригинальный звук"
+                                 subtitle:@"Выбирать качество видео и сохранять фото и звук"
                                    symbol:@"music.note.list"
                              defaultValue:YES],
 

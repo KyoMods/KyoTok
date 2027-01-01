@@ -1,6 +1,8 @@
 %config(generator=internal);
 #import "KyoTokHooksPrivate.h"
+#import "KyoTokL10n.h"
 #import "KyoTokMediaExport.h"
+#import "KyoTokUIPrivate.h"
 
 static CFTimeInterval KyoTokLastUserSpeedSelectTime = 0.0;
 static volatile BOOL KyoTokAppIsBackgrounding = NO;
@@ -384,7 +386,157 @@ void KyoTokApplyLivePlaybackRate(void) {
 
 #pragma mark - Download Hooks (No Watermark, Force Download, Anti-HDR Models)
 
+@interface TikTokMusicDetailNewHeaderViewV2 : UIView
+- (AWEMusicModel *)model;
+- (AWEMusicModel *)audioModel;
+@end
+
+@interface TikTokMusicDetailHeaderSectionController : NSObject
+- (UIView *)detailHeaderView;
+@end
+
+static const CGFloat KyoTokMusicDownloadRowHeight = 56.0;
+static char KyoTokMusicDownloadHeaderKey;
+static char KyoTokMusicConfiguringCellKey;
+
+@interface KyoTokMusicDownloadHeader : UIView
+@property (nonatomic, strong, readonly) TikTokMusicDetailNewHeaderViewV2 *nativeHeader;
+@property (nonatomic, strong) KyoTokSpringButton *downloadButton;
+@property (nonatomic, strong) NSLayoutConstraint *headerBottom;
+- (instancetype)initWithHeader:(TikTokMusicDetailNewHeaderViewV2 *)header;
+@end
+
+@implementation KyoTokMusicDownloadHeader
+
+- (instancetype)initWithHeader:(TikTokMusicDetailNewHeaderViewV2 *)header {
+    self = [super initWithFrame:header.frame];
+    if (!self) return nil;
+    _nativeHeader = header;
+
+    KyoTokSpringButton *button = [[KyoTokSpringButton alloc] initWithFrame:CGRectZero];
+    button.pressedScale = 0.96;
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    button.layer.cornerRadius = 22.0;
+    button.layer.cornerCurve = kCACornerCurveContinuous;
+    button.clipsToBounds = YES;
+    UIVisualEffect *effect = KyoTokFloatingGlassEffect(YES);
+    if ([effect isKindOfClass:UIBlurEffect.class]) {
+        effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial];
+    }
+    if (effect) {
+        UIVisualEffectView *backdrop = [[UIVisualEffectView alloc] initWithEffect:effect];
+        backdrop.userInteractionEnabled = NO;
+        backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        backdrop.frame = button.bounds;
+        [button insertSubview:backdrop atIndex:0];
+    } else {
+        button.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    }
+
+    __weak TikTokMusicDetailNewHeaderViewV2 *weakHeader = header;
+    [button addAction:[UIAction actionWithHandler:^(__unused UIAction *action) {
+        TikTokMusicDetailNewHeaderViewV2 *currentHeader = weakHeader;
+        KyoTokPresentMusicDownload([currentHeader model] ?: [currentHeader audioModel]);
+    }] forControlEvents:UIControlEventTouchUpInside];
+    self.downloadButton = button;
+    [self addSubview:button];
+    [NSLayoutConstraint activateConstraints:@[
+        [button.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+        [button.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.leadingAnchor constant:16.0],
+        [button.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-16.0],
+        [button.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-6.0],
+        [button.heightAnchor constraintEqualToConstant:44.0],
+    ]];
+    [self updateDownloadButton];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(downloadSettingsChanged:)
+                                               name:KyoTokSettingsDidChangeNotification object:nil];
+    return self;
+}
+
+- (void)willMoveToSuperview:(UIView *)newSuperview {
+    if (newSuperview != self.superview) {
+        [self.nativeHeader removeFromSuperview];
+        self.headerBottom = nil;
+    }
+    [super willMoveToSuperview:newSuperview];
+}
+
+- (void)didMoveToSuperview {
+    [super didMoveToSuperview];
+    if (!self.superview || self.nativeHeader.superview == self) return;
+    UIView *header = self.nativeHeader;
+    header.translatesAutoresizingMaskIntoConstraints = NO;
+    [self insertSubview:header belowSubview:self.downloadButton];
+    self.headerBottom = [header.bottomAnchor constraintEqualToAnchor:self.bottomAnchor];
+    [self updateDownloadButton];
+    [NSLayoutConstraint activateConstraints:@[
+        self.headerBottom,
+        [header.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [header.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [header.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+    ]];
+}
+
+- (void)updateDownloadButton {
+    BOOL enabled = [KyoTokSettings boolForKey:@"media_export"];
+    self.headerBottom.constant = enabled ? -KyoTokMusicDownloadRowHeight : 0;
+    self.downloadButton.hidden = !enabled;
+    UIButtonConfiguration *configuration = [UIButtonConfiguration plainButtonConfiguration];
+    configuration.title = KyoTokTr(@"Скачать");
+    configuration.image = [UIImage systemImageNamed:@"arrow.down.to.line"];
+    configuration.imagePadding = 7.0;
+    configuration.contentInsets = NSDirectionalEdgeInsetsMake(0.0, 16.0, 0.0, 16.0);
+    configuration.baseForegroundColor = UIColor.labelColor;
+    self.downloadButton.configuration = configuration;
+}
+
+- (void)downloadSettingsChanged:(NSNotification *)notification {
+    NSString *key = notification.userInfo[KyoTokChangedSettingKey];
+    if (key && ![key isEqualToString:@"media_export"] && ![key isEqualToString:@"language"]) return;
+    BOOL previousVisibility = !self.downloadButton.hidden;
+    [self updateDownloadButton];
+    if (previousVisibility == !self.downloadButton.hidden) return;
+    for (UIView *view = self.superview; view; view = view.superview) {
+        if (![view isKindOfClass:UICollectionView.class]) continue;
+        [((UICollectionView *)view).collectionViewLayout invalidateLayout];
+        break;
+    }
+}
+
+@end
+
 %group DownloadHooks
+
+%hook TikTokMusicDetailHeaderSectionController
+
+- (CGFloat)sectionHeight {
+    CGFloat height = %orig;
+    return height > 0.0 && [KyoTokSettings boolForKey:@"media_export"] ? height + KyoTokMusicDownloadRowHeight : height;
+}
+
+- (void)configCell:(UICollectionViewCell *)cell index:(NSInteger)index model:(id)model {
+    objc_setAssociatedObject(self, &KyoTokMusicConfiguringCellKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    %orig;
+    objc_setAssociatedObject(self, &KyoTokMusicConfiguringCellKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (UIView *)detailHeaderView {
+    UIView *header = %orig;
+    if (!objc_getAssociatedObject(self, &KyoTokMusicConfiguringCellKey)) return header;
+    objc_setAssociatedObject(self, &KyoTokMusicConfiguringCellKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (![header isKindOfClass:objc_getClass("TikTokMusicDetailNewHeaderViewV2")]) return header;
+
+    // The base header section pins this view to the cell's edges.
+    KyoTokMusicDownloadHeader *container = objc_getAssociatedObject(self, &KyoTokMusicDownloadHeaderKey);
+    if (container.nativeHeader != header) {
+        [container removeFromSuperview];
+        container = [[KyoTokMusicDownloadHeader alloc] initWithHeader:(TikTokMusicDetailNewHeaderViewV2 *)header];
+        objc_setAssociatedObject(self, &KyoTokMusicDownloadHeaderKey, container, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return container;
+}
+
+%end
 
 %hook AWEDownloadShareChannel
 

@@ -224,7 +224,8 @@ static void KyoTokFinishMediaExport(NSArray<NSURL *> *files, NSURL *directory, P
 }
 
 typedef void (^KyoTokMediaFileCompletion)(NSURL *file);
-typedef void (^KyoTokValidateDownload)(NSURL *location, NSURLResponse *response, KyoTokMediaFileCompletion completion);
+typedef void (^KyoTokDownloadValidationResult)(NSURL *file, BOOL retry);
+typedef void (^KyoTokValidateDownload)(NSURL *location, NSURLResponse *response, KyoTokDownloadValidationResult finish);
 
 static void KyoTokDownloadMedia(NSArray<NSURL *> *urls, NSUInteger index, KyoTokValidateDownload validate,
                                 KyoTokMediaFileCompletion completion) {
@@ -243,13 +244,13 @@ static void KyoTokDownloadMedia(NSArray<NSURL *> *urls, NSUInteger index, KyoTok
     NSURLSessionDownloadTask *task = [session downloadTaskWithURL:urls[index]
                                                completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
         NSHTTPURLResponse *http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
-        KyoTokMediaFileCompletion finish = ^(NSURL *file) {
-            if (file) completion(file);
+        KyoTokDownloadValidationResult finish = ^(NSURL *file, BOOL retry) {
+            if (file || !retry) completion(file);
             else KyoTokDownloadMedia(urls, index + 1, validate, completion);
         };
         if (error || !location || http.statusCode < 200 || http.statusCode >= 300 ||
             ![response.URL.scheme.lowercaseString isEqualToString:@"https"]) {
-            finish(nil);
+            finish(nil, YES);
             return;
         }
         validate(location, response, finish);
@@ -259,9 +260,29 @@ static void KyoTokDownloadMedia(NSArray<NSURL *> *urls, NSUInteger index, KyoTok
 
 typedef NS_ENUM(NSInteger, KyoTokTrackIssue) {
     KyoTokTrackIssueNone,
+    KyoTokTrackIssuePlaylist,
     KyoTokTrackIssueNoAudio,
     KyoTokTrackIssueProtected,
 };
+
+static BOOL KyoTokIsPlaylistURL(NSURL *url) {
+    NSString *extension = url.pathExtension.lowercaseString;
+    return [extension isEqualToString:@"m3u8"] || [extension isEqualToString:@"m3u"] ||
+        [extension isEqualToString:@"mpd"];
+}
+
+static BOOL KyoTokIsPlaylistDownload(NSURL *file, NSURLResponse *response) {
+    NSString *mime = response.MIMEType.lowercaseString;
+    if (KyoTokIsPlaylistURL(response.URL) || [mime containsString:@"mpegurl"] ||
+        [mime isEqualToString:@"application/dash+xml"]) return YES;
+
+    NSFileHandle *handle = [NSFileHandle fileHandleForReadingFromURL:file error:NULL];
+    NSData *prefix = [handle readDataUpToLength:10 error:NULL];
+    [handle closeFile];
+    const uint8_t *bytes = prefix.bytes;
+    return (prefix.length >= 7 && memcmp(bytes, "#EXTM3U", 7) == 0) ||
+        (prefix.length == 10 && memcmp(bytes, "\xef\xbb\xbf#EXTM3U", 10) == 0);
+}
 
 // A raw MPEG Layer III file may start with an ID3v2 tag. Verify consecutive
 // frame headers so a container carrying MP3 audio never gets an .mp3 suffix.
@@ -380,45 +401,41 @@ static void KyoTokDownloadTrack(NSArray<NSURL *> *urls, NSURL *directory, AVMedi
         completion(nil);
         return;
     }
-    KyoTokDownloadMedia(urls, 0, ^(NSURL *location, NSURLResponse *response, KyoTokMediaFileCompletion finish) {
-        NSString *mime = response.MIMEType.lowercaseString;
-        NSString *pathExtension = response.URL.pathExtension.lowercaseString;
-        if ([mime containsString:@"mpegurl"] || [pathExtension isEqualToString:@"m3u8"]) {
-            finish(nil);
+    KyoTokDownloadMedia(urls, 0, ^(NSURL *location, NSURLResponse *response, KyoTokDownloadValidationResult finish) {
+        if (KyoTokIsPlaylistDownload(location, response)) {
+            if (reportIssue) reportIssue(KyoTokTrackIssuePlaylist);
+            finish(nil, YES);
             return;
         }
-        BOOL mp3 = !videoContainer && (requireMP3 || [mime isEqualToString:@"audio/mpeg"] ||
-                                      [pathExtension isEqualToString:@"mp3"]);
+        BOOL mp3 = !videoContainer && KyoTokInputIsMP3(location);
+        if (requireMP3 && !mp3) {
+            finish(nil, YES);
+            return;
+        }
         NSString *name = videoContainer ? KyoTokL(@"KyoTok Видео.mp4", @"KyoTok Video.mp4")
-            : (mp3 ? KyoTokTr(@"KyoTok Звук.mp3") : @"input.m4a");
+            : (requireMP3 ? KyoTokTr(@"KyoTok Звук.mp3") : (mp3 ? @"input.mp3" : @"input.m4a"));
         NSURL *input = [directory URLByAppendingPathComponent:name];
         if (![NSFileManager.defaultManager moveItemAtURL:location toURL:input error:NULL]) {
-            finish(nil);
+            finish(nil, YES);
             return;
         }
         AVURLAsset *asset = [AVURLAsset URLAssetWithURL:input options:nil];
         KyoTokInspectTracks(asset, type, requireMP3, ^(BOOL valid, KyoTokTrackIssue issue) {
-            if (!valid || (requireMP3 && !KyoTokInputIsMP3(input))) {
+            if (!valid) {
                 [NSFileManager.defaultManager removeItemAtURL:input error:NULL];
                 if (reportIssue) reportIssue(issue);
-                finish(nil);
+                finish(nil, issue != KyoTokTrackIssueProtected);
             } else if (exportM4A) {
                 KyoTokExportM4A(asset, directory, ^(NSURL *file, KyoTokTrackIssue exportIssue) {
                     [NSFileManager.defaultManager removeItemAtURL:input error:NULL];
                     if (reportIssue) reportIssue(exportIssue);
-                    finish(file);
+                    finish(file, exportIssue != KyoTokTrackIssueProtected);
                 });
             } else {
-                finish(input);
+                finish(input, NO);
             }
         });
     }, completion);
-}
-
-static BOOL KyoTokOwnsOriginalSound(AWEMusicModel *music, AWEUserModel *account) {
-    if (!music || [music isPGC] || !([music isOriginalSound] || [music isOriginal])) return NO;
-    return (account.userID.length && [account.userID isEqualToString:[music ownerId]]) ||
-        (account.secUserID.length && [account.secUserID isEqualToString:[music ownerSecUid]]);
 }
 
 static void KyoTokSaveAudio(NSArray<NSURL *> *audio, NSArray<NSURL *> *video, BOOL mp3) {
@@ -437,6 +454,7 @@ static void KyoTokSaveAudio(NSArray<NSURL *> *audio, NSArray<NSURL *> *video, BO
         NSString *message = @"Не удалось экспортировать звук";
         if (lastIssue == KyoTokTrackIssueProtected) message = @"Звуковая дорожка защищена";
         else if (lastIssue == KyoTokTrackIssueNoAudio) message = @"В файле нет звуковой дорожки";
+        else if (lastIssue == KyoTokTrackIssuePlaylist) message = @"Потоковое аудио недоступно для скачивания";
         [KyoTokGlassPanel showToast:KyoTokTr(message)];
     };
     KyoTokDownloadTrack(audio, directory, AVMediaTypeAudio, NO, mp3, !mp3, reportIssue, ^(NSURL *file) {
@@ -447,10 +465,10 @@ static void KyoTokSaveAudio(NSArray<NSURL *> *audio, NSArray<NSURL *> *video, BO
 
 static void KyoTokDownloadPhoto(NSArray<NSURL *> *urls, NSUInteger slide, NSURL *directory, BOOL toPhotos,
                                 KyoTokMediaFileCompletion completion) {
-    KyoTokDownloadMedia(urls, 0, ^(NSURL *location, __unused NSURLResponse *response, KyoTokMediaFileCompletion finish) {
+    KyoTokDownloadMedia(urls, 0, ^(NSURL *location, __unused NSURLResponse *response, KyoTokDownloadValidationResult finish) {
         CGImageSourceRef image = CGImageSourceCreateWithURL((__bridge CFURLRef)location, NULL);
         if (!image) {
-            finish(nil);
+            finish(nil, YES);
             return;
         }
         CFStringRef identifier = CGImageSourceGetType(image);
@@ -476,7 +494,7 @@ static void KyoTokDownloadPhoto(NSArray<NSURL *> *urls, NSUInteger slide, NSURL 
             }
         }
         CFRelease(image);
-        finish(result);
+        finish(result, YES);
     }, completion);
 }
 
@@ -617,37 +635,12 @@ static void KyoTokChooseVideo(KyoTokVideoVariant *variant) {
     });
 }
 
-static NSArray<NSURL *> *KyoTokAddPostAudioActions(KyoTokDownloadSheet *sheet, AWEAwemeModel *aweme,
-                                                    NSArray<KyoTokVideoVariant *> *variants) {
-    AWEUserModel *account = [[objc_getClass("AWEUserService") sharedService] currentLoginUser];
-    if (!account.userID.length || ![account.userID isEqualToString:[aweme author].userID] ||
-        [aweme musicIsMutedDueToCopyrightViolation]) return @[];
-
-    NSMutableOrderedSet<NSURL *> *audio = [NSMutableOrderedSet orderedSet];
-    NSMutableOrderedSet<NSURL *> *video = [NSMutableOrderedSet orderedSet];
-    BOOL ownVideoAudio = YES;
-    AWEMusicModel *music = [aweme music];
-    AWEMusicModel *added = [aweme addedSoundMusicInfo];
-    for (AWEMusicModel *sound in @[ music ?: NSNull.null, added ?: NSNull.null ]) {
-        if ((id)sound == NSNull.null) continue;
-        if (KyoTokOwnsOriginalSound(sound, account)) KyoTokAppendURLs(audio, [sound playURL]);
-        else ownVideoAudio = NO;
-    }
-    if (ownVideoAudio) {
-        // Try the lightest known encode in the existing quality list first.
-        for (KyoTokVideoVariant *variant in variants.reverseObjectEnumerator) {
-            if (MIN(variant.width, variant.height) > 0) [video unionOrderedSet:variant.urls];
-        }
-        for (KyoTokVideoVariant *variant in variants) [video unionOrderedSet:variant.urls];
-    }
-
-    if (audio.count || video.count) {
-        NSArray<NSURL *> *audioURLs = audio.array;
-        NSArray<NSURL *> *videoURLs = video.array;
-        [sheet addAction:KyoTokTr(@"Скачать звук · M4A") subtitle:nil symbol:@"waveform"
-                   action:^{ KyoTokSaveAudio(audioURLs, videoURLs, NO); }];
-    }
-    return audio.array;
+static void KyoTokAddM4AAction(KyoTokDownloadSheet *sheet, NSArray<NSURL *> *audio, NSArray<NSURL *> *video,
+                              NSString *unavailableMessage) {
+    [sheet addAction:KyoTokTr(@"Скачать звук · M4A") subtitle:nil symbol:@"waveform" action:^{
+        if (unavailableMessage) [KyoTokGlassPanel showToast:KyoTokTr(unavailableMessage)];
+        else KyoTokSaveAudio(audio, video, NO);
+    }];
 }
 
 @interface KyoTokAudioPrefixRequest : NSObject <NSURLSessionDataDelegate>
@@ -661,7 +654,7 @@ static NSArray<NSURL *> *KyoTokAddPostAudioActions(KyoTokDownloadSheet *sheet, A
 - (void)URLSession:(__unused NSURLSession *)session dataTask:(__unused NSURLSessionDataTask *)task
 didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))reply {
     NSHTTPURLResponse *http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
-    BOOL valid = [http.URL.scheme.lowercaseString isEqualToString:@"https"] &&
+    BOOL valid = [http.URL.scheme.lowercaseString isEqualToString:@"https"] && !KyoTokIsPlaylistURL(http.URL) &&
         (http.statusCode == 206 || (http.statusCode == 200 && self.offset == 0));
     if (valid && http.statusCode == 206) {
         NSString *contentRange = [http valueForHTTPHeaderField:@"Content-Range"];
@@ -715,24 +708,83 @@ static void KyoTokProbeMP3Container(NSURL *url, void (^completion)(BOOL)) {
 static void KyoTokProbeMP3(KyoTokDownloadSheet *sheet, NSArray<NSURL *> *urls, NSUInteger index) {
     if (!sheet.window || sheet.dismissing || index >= urls.count) return;
     NSURL *url = urls[index];
-    NSString *extension = url.pathExtension.lowercaseString;
-    if ([extension isEqualToString:@"m3u8"] || [extension isEqualToString:@"mpd"]) {
+    if (KyoTokIsPlaylistURL(url)) {
         KyoTokProbeMP3(sheet, urls, index + 1);
         return;
     }
     __weak KyoTokDownloadSheet *weakSheet = sheet;
-    KyoTokProbeMP3Container(url, ^(BOOL isMP3) {
+    void (^finish)(BOOL, KyoTokTrackIssue) = ^(BOOL isMP3, KyoTokTrackIssue issue) {
         dispatch_async(dispatch_get_main_queue(), ^{
             KyoTokDownloadSheet *openSheet = weakSheet;
             if (!openSheet.window || openSheet.dismissing) return;
             if (isMP3) {
                 [openSheet addAction:KyoTokTr(@"Скачать звук · MP3") subtitle:nil symbol:@"waveform"
                               action:^{ KyoTokSaveAudio(@[ url ], nil, YES); }];
-            } else {
+            } else if (issue != KyoTokTrackIssueProtected) {
                 KyoTokProbeMP3(openSheet, urls, index + 1);
             }
         });
+    };
+    KyoTokProbeMP3Container(url, ^(BOOL isMP3) {
+        if (!isMP3) {
+            finish(NO, KyoTokTrackIssueNone);
+            return;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!weakSheet.window || weakSheet.dismissing) return;
+            AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
+            KyoTokInspectTracks(asset, AVMediaTypeAudio, YES, finish);
+        });
     });
+}
+
+static void KyoTokPresentDownloadSheet(KyoTokDownloadSheet *sheet, NSArray<NSURL *> *audio) {
+    [sheet presentInHost];
+    if (audio.count) KyoTokProbeMP3(sheet, audio, 0);
+}
+
+void KyoTokPresentMusicDownload(AWEMusicModel *music) {
+    if (![KyoTokSettings boolForKey:@"media_export"]) return;
+    if ([music preventDownload]) {
+        [KyoTokGlassPanel showToast:KyoTokTr(@"Звуковая дорожка защищена")];
+        return;
+    }
+
+    NSMutableOrderedSet<NSURL *> *audio = [NSMutableOrderedSet orderedSet];
+    KyoTokAppendURLs(audio, [music playURL]);
+    if (!audio.count) {
+        [KyoTokGlassPanel showToast:KyoTokTr(@"Нет ссылки на звук")];
+        return;
+    }
+
+    KyoTokDownloadSheet *sheet = KyoTokMakeDownloadSheet(@"Скачать звук");
+    KyoTokAddM4AAction(sheet, audio.array, nil, nil);
+    KyoTokPresentDownloadSheet(sheet, audio.array);
+}
+
+static NSArray<NSURL *> *KyoTokAddPostAudioActions(KyoTokDownloadSheet *sheet, AWEAwemeModel *aweme,
+                                                   NSArray<KyoTokVideoVariant *> *variants) {
+    AWEMusicModel *music = [aweme music];
+    AWEMusicModel *added = [aweme addedSoundMusicInfo];
+    if ([aweme musicIsMutedDueToCopyrightViolation] || [music preventDownload] || [added preventDownload]) {
+        if (sheet.rows.count) KyoTokAddM4AAction(sheet, nil, nil, @"Звуковая дорожка защищена");
+        return @[];
+    }
+
+    NSMutableOrderedSet<NSURL *> *audio = [NSMutableOrderedSet orderedSet];
+    KyoTokAppendURLs(audio, [music playURL]);
+    KyoTokAppendURLs(audio, [added playURL]);
+
+    NSMutableOrderedSet<NSURL *> *video = [NSMutableOrderedSet orderedSet];
+    // Try the lightest encode with dimensions first, then the remaining fallback URLs.
+    for (KyoTokVideoVariant *variant in variants.reverseObjectEnumerator) {
+        if (MIN(variant.width, variant.height) > 0) [video unionOrderedSet:variant.urls];
+    }
+    for (KyoTokVideoVariant *variant in variants) [video unionOrderedSet:variant.urls];
+
+    if (audio.count || video.count) KyoTokAddM4AAction(sheet, audio.array, video.array, nil);
+    else if (sheet.rows.count) KyoTokAddM4AAction(sheet, nil, nil, @"Нет ссылки на звук");
+    return audio.array;
 }
 
 BOOL KyoTokInterceptDownloadShare(AWEDownloadShareChannel *channel, KyoTokDownloadShareCompletion completion) {
@@ -774,7 +826,7 @@ BOOL KyoTokInterceptDownloadShare(AWEDownloadShareChannel *channel, KyoTokDownlo
                       symbol:@"film" action:^{ KyoTokChooseVideo(variant); }];
         }
     }
-    NSArray<NSURL *> *mp3Candidates = KyoTokAddPostAudioActions(sheet, aweme, carousel ? @[] : variants);
+    NSArray<NSURL *> *mp3Candidates = KyoTokAddPostAudioActions(sheet, aweme, variants);
     if (!sheet.rows.count) return NO;
 
     // The native channel uses 3 for cancellation. Let its panel unwind before presenting.
@@ -783,8 +835,7 @@ BOOL KyoTokInterceptDownloadShare(AWEDownloadShareChannel *channel, KyoTokDownlo
         [native isKindOfClass:objc_getClass("TTKShareBasePanelController")];
     if (completion) completion(3, nil);
     dispatch_block_t present = ^{
-        [sheet presentInHost];
-        if (mp3Candidates.count) KyoTokProbeMP3(sheet, mp3Candidates, 0);
+        KyoTokPresentDownloadSheet(sheet, mp3Candidates);
     };
     dispatch_async(dispatch_get_main_queue(), ^{
         if (native.isBeingDismissed) {

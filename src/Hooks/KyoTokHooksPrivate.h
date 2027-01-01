@@ -212,11 +212,7 @@
 - (NSString *)musicName;
 - (NSString *)authorName;
 - (AWEURLModel *)playURL;
-- (NSString *)ownerId;
-- (NSString *)ownerSecUid;
-- (BOOL)isOriginal;
-- (BOOL)isOriginalSound;
-- (BOOL)isPGC;
+- (BOOL)preventDownload;
 - (id)fullSongPlayURL;
 @end
 
