@@ -1,5 +1,11 @@
 #import "KyoTokUIPrivate.h"
 #import "KyoTokHooksPrivate.h"
+#import "KyoTokMediaExport.h"
+#import <LocalAuthentication/LocalAuthentication.h>
+
+@interface KyoTokGlassPanel ()
+@property (nonatomic, strong) LAContext *settingsAuthentication;
+@end
 
 @interface KyoTokFloatingToggle : KyoTokGlassCircleButton
 @property (nonatomic, weak) KyoTokGlassPanel *panel;
@@ -411,6 +417,41 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
 }
 
 - (void)setVisible:(BOOL)visible animated:(BOOL)animated {
+    if (!visible) {
+        [self.settingsAuthentication invalidate];
+        self.settingsAuthentication = nil;
+    } else if (!self.panelVisible && [KyoTokSettings boolForKey:@"lock_settings_faceid"]) {
+        if (self.settingsAuthentication) return;
+        LAContext *context = [LAContext new];
+        LAPolicy policy = LAPolicyDeviceOwnerAuthentication;
+        if ([context canEvaluatePolicy:policy error:NULL]) {
+            self.settingsAuthentication = context;
+            __weak typeof(self) weakSelf = self;
+            __weak LAContext *weakContext = context;
+            [context evaluatePolicy:policy localizedReason:KyoTokTr(@"Открыть настройки KyoTok") reply:^(BOOL success, NSError *error) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    KyoTokGlassPanel *panel = weakSelf;
+                    LAContext *evaluated = weakContext;
+                    if (!evaluated || panel.settingsAuthentication != evaluated) return;
+                    panel.settingsAuthentication = nil;
+                    if (success || ([error.domain isEqualToString:LAErrorDomain] && error.code == LAErrorPasscodeNotSet)) {
+                        [panel applyVisibility:YES animated:animated];
+                    }
+                });
+            }];
+            return;
+        }
+    }
+    [self applyVisibility:visible animated:animated];
+}
+
+- (void)closeLockedSettingsOnBackground:(__unused NSNotification *)note {
+    if (![KyoTokSettings boolForKey:@"lock_settings_faceid"]) return;
+    [self.window.rootViewController dismissViewControllerAnimated:NO completion:nil];
+    [self setVisible:NO animated:NO];
+}
+
+- (void)applyVisibility:(BOOL)visible animated:(BOOL)animated {
     BOOL interrupting = (self.panelAnimator != nil);
     if (self.panelAnimator) {
         [self.panelAnimator stopAnimation:YES];
@@ -524,6 +565,8 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
                                            selector:@selector(handleSettingsNotification:)
                                                name:KyoTokSettingsDidChangeNotification
                                              object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(closeLockedSettingsOnBackground:)
+                                               name:UIApplicationDidEnterBackgroundNotification object:nil];
     return self;
 }
 
@@ -598,6 +641,23 @@ static __weak UILabel *KyoTokHoldSpeedPillLabel = nil;
           [changed isEqualToString:@"hold_speed_enabled"]) && [self.activeSectionID isEqualToString:@"player"])) {
         [self rebuildContent];
     }
+}
+
+- (void)handleLocalAudioTap:(UIControl *)sender {
+    KyoTokPresentLocalAudioPicker(self.window.rootViewController, sender);
+}
+
+- (void)handleClearSavedDMsTap {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:KyoTokTr(@"Очистить копии ЛС")
+                                                                    message:KyoTokTr(@"Удалить сохранённые копии сообщений с этого устройства?")
+                                                             preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokTr(@"Отмена") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokTr(@"Очистить копии ЛС")
+                                             style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
+        KyoTokClearAntiRevokeCache();
+        [KyoTokGlassPanel showToast:KyoTokTr(@"Копии ЛС очищены")];
+    }]];
+    [self.window.rootViewController presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)refreshHomeSectionCounts {

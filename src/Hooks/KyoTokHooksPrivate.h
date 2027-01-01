@@ -690,6 +690,22 @@
 - (AWEFeedVideoButton *)shareButton;
 @end
 
+@interface AWEPlayInteractionMusicView : UIView
+- (UIView *)musicButton;
+@end
+
+@interface AWEPlayInteractionMusicElement : TTKFeedInteractionViewElement
+- (AWEPlayInteractionMusicView *)musicView;
+- (void)kyotok_exportMedia:(UILongPressGestureRecognizer *)gesture;
+@end
+
+@interface AWENewVersionAlertManager : NSObject
+@end
+
+@interface AWENewVersionCheckInfo : NSObject
+- (NSNumber *)forceUpdate;
+@end
+
 @interface AWERouter : NSObject
 @end
 
@@ -989,9 +1005,27 @@
 - (NSArray *)currentConversations;
 @end
 
+@interface TIMOMessage : NSObject
+- (id)serverMessageID;
+- (long long)sender;
+- (id)content;
+- (BOOL)recalled;
+@end
+
+@interface TIMCommandActorRecallMessage : NSObject
+@end
+
 @interface AWEIMMessage : NSObject
 - (double)createTimeInterval;
 - (NSInteger)createTime;
+- (long long)serverMessageID;
+- (BOOL)sendFromMe;
+- (BOOL)recalled;
+- (id)recallUID;
+@end
+
+@interface AWEIMTextMessage : AWEIMMessage
+- (NSString *)text;
 @end
 
 @interface AWEIMMessageBaseCellViewModel : NSObject
@@ -999,9 +1033,14 @@
 - (AWEIMMessage *)getUnderlyingMessage;
 @end
 
+@interface AWEIMTextMessageCellViewModel : AWEIMMessageBaseCellViewModel
+- (NSString *)displayTextContent;
+@end
+
 @interface AWEIMUserMessageCellView : UIView
 - (AWEIMMessage *)message;
 - (AWEIMMessageBaseCellViewModel *)cellViewModel;
+- (AWEIMMessageBaseCellViewModel *)userCellViewModel;
 - (UIView *)displayBubbleView;
 - (UIView *)mainBubbleView;
 @end
@@ -1431,7 +1470,10 @@ FOUNDATION_EXTERN void KyoTokInitFeedHooks(void);
 FOUNDATION_EXTERN void KyoTokInitTabBarHooks(void);
 FOUNDATION_EXTERN void KyoTokInitPlayerHooks(void);
 FOUNDATION_EXTERN void KyoTokInitSocialHooks(void);
+FOUNDATION_EXTERN void KyoTokInitAntiRevokeHooks(void);
 FOUNDATION_EXTERN void KyoTokInitLinkCleanerHooks(void);
+FOUNDATION_EXTERN void KyoTokClearAntiRevokeCache(void);
+FOUNDATION_EXTERN void KyoTokRefreshAntiRevokeBadges(void);
 FOUNDATION_EXTERN void KyoTokInitCommentHooks(void);
 FOUNDATION_EXTERN void KyoTokInitCameraHooks(void);
 FOUNDATION_EXTERN void KyoTokInitVisualHooks(void);

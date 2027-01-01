@@ -787,13 +787,13 @@ static void KyoTokInstallCaptionLongPressIfNeeded(AWEPlayInteractionDescriptionL
 
 - (void)p_configWithCellViewModel:(id)vm oldCellViewModel:(id)oldVM {
     %orig(vm, oldVM);
-    [KyoTokActiveChatCells() addObject:self];
+    KyoTokWeakAdd(KyoTokActiveChatCells(), self);
     KyoTokUpdateChatTimestampForCell(self);
 }
 
 - (void)layoutSubviews {
     %orig;
-    [KyoTokActiveChatCells() addObject:self];
+    KyoTokWeakAdd(KyoTokActiveChatCells(), self);
     KyoTokUpdateChatTimestampForCell(self);
 }
 

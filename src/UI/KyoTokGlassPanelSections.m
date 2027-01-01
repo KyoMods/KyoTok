@@ -214,11 +214,25 @@
     } else if ([sectionID isEqualToString:@"player"]) {
         [self addSpacer:KyoTokSpaceLG];
         [self addSpeedSelectorCard];
+    } else if ([sectionID isEqualToString:@"download"]) {
+        [self addSpacer:KyoTokSpaceLG];
+        KyoTokNavRow *audio = [[KyoTokNavRow alloc] initWithSymbol:@"waveform"
+                                                           title:KyoTokTr(@"Экспорт звука из Файлов")
+                                                        subtitle:KyoTokTr(@"M4A или MP3 из локального файла")
+                                                           value:nil valueActive:NO trailingSymbol:@"chevron.right" showSeparator:NO];
+        [audio addTarget:self action:@selector(handleLocalAudioTap:) forControlEvents:UIControlEventTouchUpInside];
+        [self.contentStack addArrangedSubview:[self buildGroupCardWithViews:@[ audio ]]];
     } else if ([sectionID isEqualToString:@"privacy"]) {
         [self addSpacer:KyoTokSpaceLG];
         [self addVisualStreaksCard];
         [self addSpacer:KyoTokSpaceMD];
         [self addPrivacyActionsCard];
+        [self addSpacer:KyoTokSpaceMD];
+        KyoTokNavRow *clear = [[KyoTokNavRow alloc] initWithSymbol:@"trash"
+                                                           title:KyoTokTr(@"Очистить копии ЛС") subtitle:nil
+                                                           value:nil valueActive:NO trailingSymbol:@"chevron.right" showSeparator:NO];
+        [clear addTarget:self action:@selector(handleClearSavedDMsTap) forControlEvents:UIControlEventTouchUpInside];
+        [self.contentStack addArrangedSubview:[self buildGroupCardWithViews:@[ clear ]]];
     } else if ([sectionID isEqualToString:@"appearance"]) {
         [self addSpacer:KyoTokSpaceMD];
         [self addTabGlassEntryCard];

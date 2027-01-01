@@ -549,6 +549,12 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                  subtitle:@"Убирать трекинг-параметры при копировании"
                                    symbol:@"link"
                              defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"media_export"
+                                sectionID:@"download"
+                                    title:@"Экспорт медиа"
+                                 subtitle:@"Удерживайте диск музыки, чтобы открыть меню экспорта"
+                                   symbol:@"music.note.list"
+                             defaultValue:YES],
 
             // Плеер и плавность
             [KyoTokSettingItem itemWithID:@"auto_scroll"
@@ -631,6 +637,12 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                                  subtitle:@"Показывать ЧЧ:ММ у каждого сообщения"
                                    symbol:@"clock"
                              defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"anti_revoke_dm"
+                                sectionID:@"privacy"
+                                    title:@"Анти-удаление ЛС"
+                                 subtitle:@"Хранить полученные текстовые сообщения с меткой об отзыве"
+                                   symbol:@"arrow.uturn.backward.circle"
+                             defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"disable_dm_video_stack"
                                 sectionID:@"privacy"
                                     title:@"Без стопки видео в ЛС"
@@ -707,6 +719,18 @@ CGPathRef KyoTokCopyAvatarShapePath(NSString *shapeID, CGRect bounds) {
                              defaultValue:NO],
 
             // Система
+            [KyoTokSettingItem itemWithID:@"lock_settings_faceid"
+                                sectionID:@"system"
+                                    title:@"Защита Face ID"
+                                 subtitle:@"Запрашивать биометрию или код-пароль для настроек KyoTok"
+                                   symbol:@"faceid"
+                             defaultValue:NO],
+            [KyoTokSettingItem itemWithID:@"block_force_update"
+                                sectionID:@"system"
+                                    title:@"Блок обновлений"
+                                 subtitle:@"Скрывать принудительные окна обновления TikTok"
+                                   symbol:@"xmark.octagon"
+                             defaultValue:NO],
             [KyoTokSettingItem itemWithID:@"quiet_storekit"
                                 sectionID:@"system"
                                     title:@"Без окон оценки"

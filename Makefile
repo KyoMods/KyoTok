@@ -37,12 +37,14 @@ KyoTok_FILES := \
 	src/Hooks/KyoTokNickGradientHooks.x \
 	src/Hooks/KyoTokStreakVisualHooks.x \
 	src/Hooks/KyoTokSocialHooks.x \
+	src/Hooks/KyoTokMediaExport.m \
+	src/Hooks/KyoTokAntiRevokeHooks.x \
 	src/Hooks/KyoTokLinkCleanerHooks.x \
 	src/Hooks/KyoTokCommentHooks.x \
 	src/Hooks/KyoTokSystemHooks.x \
 	src/Hooks/KyoTokHooks.x
 KyoTok_CFLAGS := -fobjc-arc -Isrc -Isrc/Core -Isrc/Pet -Isrc/UI -Isrc/Hooks -Isrc/LiquidSuite
-KyoTok_FRAMEWORKS := UIKit QuartzCore StoreKit CoreTelephony AVFoundation CoreMedia Security
+KyoTok_FRAMEWORKS := UIKit QuartzCore StoreKit CoreTelephony AVFoundation CoreMedia Security LocalAuthentication Photos ImageIO UniformTypeIdentifiers
 KyoTok_INSTALL := 0
 KyoTok_INSTALL_PATH := @executable_path/Frameworks
 KyoTok_LDFLAGS := -Wl,-install_name,@executable_path/Frameworks/KyoTok.dylib

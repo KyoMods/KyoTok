@@ -417,6 +417,9 @@ void KyoTokScheduleFeedRefresh(BOOL fullNetworkRefresh, NSString *toastText) {
 }
 
 void KyoTokHandleSettingChanged(NSString *changed) {
+    if ([changed isEqualToString:@"anti_revoke_dm"] || [changed isEqualToString:@"__reset__"]) {
+        KyoTokRefreshAntiRevokeBadges();
+    }
     KyoTokApplyLiveVisualSettings();
     if (!changed.length) return;
 

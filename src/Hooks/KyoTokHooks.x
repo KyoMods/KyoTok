@@ -6,6 +6,7 @@ void KyoTokInitFeatureHooks(void) {
     KyoTokInitTabBarHooks();
     KyoTokInitPlayerHooks();
     KyoTokInitSocialHooks();
+    KyoTokInitAntiRevokeHooks();
     KyoTokInitLinkCleanerHooks();
     KyoTokInitCommentHooks();
     KyoTokInitCameraHooks();

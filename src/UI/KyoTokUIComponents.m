@@ -1,4 +1,41 @@
 #import "KyoTokUIPrivate.h"
+#import <objc/runtime.h>
+
+@interface KyoTokFilePickerDelegate : NSObject <UIDocumentPickerDelegate>
+@property (nonatomic, copy) void (^completion)(NSURL *url);
+@end
+
+@implementation KyoTokFilePickerDelegate
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *url = urls.firstObject;
+    if (!url) return;
+    id<UIViewControllerTransitionCoordinator> transition = controller.transitionCoordinator;
+    void (^completion)(NSURL *) = self.completion;
+    if (![transition animateAlongsideTransition:nil completion:^(__unused id<UIViewControllerTransitionCoordinatorContext> context) {
+        completion(url);
+    }]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(url); });
+    }
+}
+
+@end
+
+void KyoTokPickFile(UIViewController *presenter, NSArray<UTType *> *types, void (^completion)(NSURL *)) {
+    if (!presenter.viewIfLoaded.window || presenter.presentedViewController) return;
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:YES];
+    KyoTokFilePickerDelegate *delegate = [KyoTokFilePickerDelegate new];
+    delegate.completion = completion;
+    picker.delegate = delegate;
+    objc_setAssociatedObject(picker, @selector(documentPicker:didPickDocumentsAtURLs:), delegate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [presenter presentViewController:picker animated:YES completion:nil];
+}
+
+void KyoTokAnchorPopover(UIPopoverPresentationController *popover, UIViewController *presenter, UIView *source) {
+    UIView *anchor = source.window == presenter.view.window && source.window ? source : presenter.view;
+    popover.sourceView = anchor;
+    popover.sourceRect = anchor.bounds;
+}
 
 #pragma mark - Design tokens & motion helpers
 

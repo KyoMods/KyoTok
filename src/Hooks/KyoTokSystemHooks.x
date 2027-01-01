@@ -439,6 +439,21 @@ static BOOL KyoTokDetectedRUSIM = NO;
 
 %end
 
+#pragma mark - Block Force Update Hooks (TikTok 48.3.0)
+
+%hook AWENewVersionAlertManager
+
+- (void)showAlertViewWithInfo:(AWENewVersionCheckInfo *)info confirmAction:(id)confirm cancelAction:(id)cancel {
+    if ([KyoTokSettings boolForKey:@"block_force_update"] &&
+        [info isKindOfClass:%c(AWENewVersionCheckInfo)]) {
+        NSNumber *force = [info forceUpdate];
+        if ([force isKindOfClass:NSNumber.class] && force.boolValue) return;
+    }
+    %orig(info, confirm, cancel);
+}
+
+%end
+
 %end
 
 

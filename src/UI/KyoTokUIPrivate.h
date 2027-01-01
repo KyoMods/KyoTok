@@ -237,6 +237,8 @@ FOUNDATION_EXTERN CGAffineTransform KyoTokAnchoredStartTransform(UIView *sourceV
 - (void)handleProfileEffectTileTap:(UIControl *)sender;
 - (void)handleNickGradientTileTap:(UIControl *)sender;
 - (void)handleNickGradientScopeTap:(UIButton *)sender;
+- (void)handleLocalAudioTap:(UIControl *)sender;
+- (void)handleClearSavedDMsTap;
 - (void)handleAccentSwatchTap:(UIButton *)sender;
 - (void)handleLanguageSegmentTap:(UIButton *)sender;
 - (void)handleShowOnboardingTap;
