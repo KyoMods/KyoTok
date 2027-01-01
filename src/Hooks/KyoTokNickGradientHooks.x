@@ -3,6 +3,7 @@
 
 static const void *KyoTokNickOursFlagKey = &KyoTokNickOursFlagKey;
 static const void *KyoTokNickManagedLabelKey = &KyoTokNickManagedLabelKey;
+static const char KyoTokNickOriginalRunsKey;
 static const void *KyoTokNickOrigColorKey = &KyoTokNickOrigColorKey;
 static const void *KyoTokNickLastSigKey = &KyoTokNickLastSigKey;
 static const void *KyoTokNickLastUIDKey = &KyoTokNickLastUIDKey;
@@ -407,12 +408,15 @@ static void KyoTokSetLabelForegroundColorPreservingFont(UILabel *label, UIColor 
             if (!KyoTokAttributedTextHasColorOnAllTextRuns(attr, color)) {
                 // Apply color only to non-attachment runs so verified badges, QR icons,
                 // edit icons, TUXLabel bold fonts, and color emoji stay intact.
+                if (!KyoTokIsOurNickColor(KyoTokFirstTextForegroundColor(attr))) {
+                    objc_setAssociatedObject(label, &KyoTokNickOriginalRunsKey, attr, OBJC_ASSOCIATION_COPY_NONATOMIC);
+                }
                 NSMutableAttributedString *mut = [attr mutableCopy];
                 [attr enumerateAttribute:NSAttachmentAttributeName
                                  inRange:NSMakeRange(0, attr.length)
                                  options:0
                               usingBlock:^(id attachment, NSRange range, BOOL *stop) {
-                    if (!attachment) {
+                    if (!attachment && KyoTokStripInvisibleAndAttachments([attr.string substringWithRange:range]).length) {
                         [mut addAttribute:NSForegroundColorAttributeName value:color range:range];
                     }
                 }];
@@ -436,9 +440,19 @@ static void KyoTokRestoreNickLabelColor(UILabel *label) {
     UIColor *cur = label.textColor;
     UIColor *attrFg = KyoTokFirstTextForegroundColor(label.attributedText);
     if (KyoTokIsOurNickColor(cur) || KyoTokIsOurNickColor(attrFg)) {
-        UIColor *restore = orig ?: [UIColor labelColor];
-        KyoTokSetLabelForegroundColorPreservingFont(label, restore);
+        NSAttributedString *originalRuns = objc_getAssociatedObject(label, &KyoTokNickOriginalRunsKey);
+        if (originalRuns && [originalRuns.string isEqualToString:label.attributedText.string]) {
+            KyoTokNickApplyDepth++;
+            @try {
+                label.attributedText = originalRuns;
+            } @finally {
+                KyoTokNickApplyDepth--;
+            }
+        } else {
+            KyoTokSetLabelForegroundColorPreservingFont(label, orig ?: UIColor.labelColor);
+        }
     }
+    objc_setAssociatedObject(label, &KyoTokNickOriginalRunsKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
     objc_setAssociatedObject(label, KyoTokNickOrigColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(label, KyoTokNickLastSigKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
 }

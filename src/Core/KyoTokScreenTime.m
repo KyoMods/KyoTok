@@ -55,13 +55,15 @@ static void KyoTokCommitScreenTime(BOOL active) {
     NSTimeInterval uptime = NSProcessInfo.processInfo.systemUptime;
     NSTimeInterval seconds = KyoTokSavedUsage(saved) + KyoTokUsageSinceCheckpoint(now, calendar, uptime);
     KyoTokUsageCheckpoint = active ? uptime : -1;
-    BOOL reminded = [saved[@"reminded"] isEqual:@YES];
     NSInteger limit = [KyoTokSettings screenTimeLimitMinutes];
+    NSNumber *previousLimit = saved[@"reminderLimit"];
+    BOOL reminded = limit > 0 && [saved[@"reminded"] isEqual:@YES] &&
+        (!previousLimit || previousLimit.integerValue == limit);
     if (active && limit > 0 && seconds >= limit * 60 && !reminded) {
         reminded = YES;
         [KyoTokGlassPanel showToast:[NSString stringWithFormat:KyoTokTr(@"Дневной лимит: %ld мин"), (long)limit]];
     }
-    [NSUserDefaults.standardUserDefaults setObject:@{ @"day": day, @"seconds": @(seconds), @"reminded": @(reminded) }
+    [NSUserDefaults.standardUserDefaults setObject:@{ @"day": day, @"seconds": @(seconds), @"reminded": @(reminded), @"reminderLimit": @(limit) }
                                              forKey:KyoTokUsageDefaultsKey];
     [NSNotificationCenter.defaultCenter postNotificationName:KyoTokScreenTimeDidChangeNotification object:nil];
 }
@@ -92,8 +94,9 @@ void KyoTokStartScreenTimeTracking(void) {
             KyoTokCommitScreenTime(KyoTokUsageTimer != nil);
         }];
         [center addObserverForName:KyoTokSettingsDidChangeNotification object:nil queue:main usingBlock:^(NSNotification *note) {
-            if (KyoTokUsageTimer && [note.userInfo[KyoTokChangedSettingKey] isEqual:@"screen_time_limit"]) {
-                KyoTokCommitScreenTime(YES);
+            NSString *key = note.userInfo[KyoTokChangedSettingKey];
+            if ([@[ @"screen_time_limit", @"__restore__", @"__reset__" ] containsObject:key ?: @""]) {
+                KyoTokCommitScreenTime(KyoTokUsageTimer != nil);
             }
         }];
         if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) KyoTokBeginUsageInterval();

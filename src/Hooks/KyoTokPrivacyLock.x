@@ -18,6 +18,7 @@
 
 @interface KyoTokPrivacyScreen : NSObject
 @property (nonatomic, weak) UIViewController *controller;
+@property (nonatomic, weak) AWEIMChatPanelContainerViewController *panelContainer;
 @property (nonatomic, strong) UIView *cover;
 @property (nonatomic, strong) UIButton *unlock;
 @property (nonatomic, strong) LAContext *context;
@@ -175,7 +176,11 @@ static void KyoTokUpdatePrivacyCover(KyoTokPrivacyScreen *state) {
 static void KyoTokRejectPrivacyAuthentication(KyoTokPrivacyScreen *state) {
     state.awaitingRetry = YES;
     KyoTokUpdatePrivacyCover(state);
-    KyoTokLeaveLockedScreen(state.controller);
+    if (state.panelContainer) {
+        [state.panelContainer dismissAnimated:YES completion:nil];
+    } else {
+        KyoTokLeaveLockedScreen(state.controller);
+    }
 }
 
 static void KyoTokRequestPrivacyAuthentication(KyoTokPrivacyScreen *state) {
@@ -186,6 +191,9 @@ static void KyoTokRequestPrivacyAuthentication(KyoTokPrivacyScreen *state) {
         return;
     }
     if (KyoTokAuthenticatingScreen) return;
+    for (UIViewController *parent = state.controller; parent; parent = parent.parentViewController) {
+        if (parent.presentedViewController && !parent.presentedViewController.isBeingDismissed) return;
+    }
 
     LAContext *context = [LAContext new];
     LAPolicy policy;
@@ -236,11 +244,16 @@ static void KyoTokPrivacyDidAppear(UIViewController *controller) {
     KyoTokRequestPrivacyAuthentication(state);
 }
 
-static void KyoTokPrivacyDidDisappear(UIViewController *controller) {
+static void KyoTokPrivacyWillDisappear(UIViewController *controller) {
     KyoTokPrivacyScreen *state = KyoTokPrivacyState(controller);
     state.visible = NO;
     state.authorized = NO;
     KyoTokCancelPrivacyAuthentication(state);
+}
+
+static void KyoTokPrivacyDidDisappear(UIViewController *controller) {
+    KyoTokPrivacyScreen *state = KyoTokPrivacyState(controller);
+    KyoTokPrivacyWillDisappear(controller);
     KyoTokUpdatePrivacyCover(state);
 
     // A previous private screen can become visible before the dismissed one finishes disappearing.
@@ -281,6 +294,11 @@ static void KyoTokPrivacyDidDisappear(UIViewController *controller) {
     KyoTokPrivacyDidAppear(self);
 }
 
+- (void)viewWillDisappear:(BOOL)animated {
+    KyoTokPrivacyWillDisappear(self);
+    %orig(animated);
+}
+
 - (void)viewDidDisappear:(BOOL)animated {
     %orig(animated);
     KyoTokPrivacyDidDisappear(self);
@@ -310,6 +328,11 @@ static void KyoTokPrivacyDidDisappear(UIViewController *controller) {
     KyoTokPrivacyDidAppear(self);
 }
 
+- (void)viewWillDisappear:(BOOL)animated {
+    KyoTokPrivacyWillDisappear(self);
+    %orig(animated);
+}
+
 - (void)viewDidDisappear:(BOOL)animated {
     %orig(animated);
     KyoTokPrivacyDidDisappear(self);
@@ -321,7 +344,10 @@ static void KyoTokPrivacyDidDisappear(UIViewController *controller) {
 
 - (void)viewWillAppear:(BOOL)animated {
     UIViewController *content = [self contentVC];
-    if (KyoTokIsChat(content)) KyoTokPrivacyWillAppear(content);
+    if (KyoTokIsChat(content)) {
+        KyoTokPrivacyState(content).panelContainer = self;
+        KyoTokPrivacyWillAppear(content);
+    }
     %orig(animated);
 }
 
@@ -334,7 +360,10 @@ static void KyoTokPrivacyDidDisappear(UIViewController *controller) {
 - (void)viewDidDisappear:(BOOL)animated {
     %orig(animated);
     UIViewController *content = [self contentVC];
-    if (KyoTokIsChat(content)) KyoTokPrivacyDidDisappear(content);
+    if (KyoTokIsChat(content)) {
+        KyoTokPrivacyState(content).panelContainer = nil;
+        KyoTokPrivacyDidDisappear(content);
+    }
 }
 
 %end

@@ -62,7 +62,7 @@ static void KyoTokApplyMuteToAllPlayers(BOOL muted) {
             if ([op respondsToSelector:@selector(core_setMuted:)]) [op core_setMuted:muted];
         }
         for (IESOwnPlayerWrapper *wrap in KyoTokWeakAll(KyoTokActiveOwnWrappers())) {
-            if ([wrap respondsToSelector:@selector(setMuted:)]) [wrap setMuted:muted];
+            if ([wrap respondsToSelector:@selector(setMute:)]) [wrap setMute:muted];
         }
     } @finally {
         KyoTokSettingUnmuteNow = NO;
@@ -81,12 +81,15 @@ void KyoTokDisarmLaunchMute(BOOL showToast) {
     });
 }
 
-static double KyoTokCurrentActiveEngineSpeed(void) {
+static double KyoTokCurrentActivePlaybackRate(void) {
+    for (TTKMediaVideoPlayerController *player in KyoTokWeakAll(KyoTokActiveMediaControllers())) {
+        if (![player isPlaying]) continue;
+        double rate = [player playbackRate];
+        if (rate >= 0.5 && rate <= 3.0) return rate;
+    }
     for (TTVideoEngine *engine in KyoTokWeakAll(KyoTokActiveVideoEngines())) {
-        if ([engine respondsToSelector:@selector(playbackSpeed)]) {
-            double r = [engine playbackSpeed];
-            if (r >= 0.5 && r <= 3.0) return r;
-        }
+        double rate = [engine playbackSpeed];
+        if (rate >= 0.5 && rate <= 3.0) return rate;
     }
     return 1.0;
 }
@@ -109,14 +112,15 @@ static void KyoTokSetPlaybackRateOnAllPlayers(double rate) {
     }
 }
 
+static void KyoTokCapturePreHoldRate(void) {
+    if (KyoTokHoldSpeedActive) return;
+    double baseline = [KyoTokSettings boolForKey:@"remember_speed"]
+        ? [KyoTokSettings savedPlaybackRate] : KyoTokCurrentActivePlaybackRate();
+    KyoTokPreHoldPlaybackRate = (baseline >= 0.5 && baseline <= 3.0) ? baseline : 1.0;
+}
+
 static void KyoTokApplyHoldSpeed(BOOL active) {
     if (active) {
-        if (!KyoTokHoldSpeedActive) {
-            double baseline = [KyoTokSettings boolForKey:@"remember_speed"]
-                ? [KyoTokSettings savedPlaybackRate]
-                : KyoTokCurrentActiveEngineSpeed();
-            KyoTokPreHoldPlaybackRate = (baseline >= 0.5 && baseline <= 3.0) ? baseline : 1.0;
-        }
         KyoTokHoldSpeedActive = YES;
         double target = [KyoTokSettings holdPlaybackRate];
         KyoTokSetPlaybackRateOnAllPlayers(target);
@@ -134,8 +138,18 @@ static void KyoTokApplyHoldSpeed(BOOL active) {
     }
 }
 
+void KyoTokCancelHoldSpeed(void) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ KyoTokCancelHoldSpeed(); });
+        return;
+    }
+    KyoTokNativeLongPressSpeedActive = NO;
+    KyoTokApplyHoldSpeed(NO);
+}
+
 @interface KyoTokHoldSpeedGestureDelegate : NSObject <UIGestureRecognizerDelegate>
 @property (nonatomic, weak) UIView *hostView;
+@property (nonatomic) CGPoint holdOrigin;
 @end
 
 @implementation KyoTokHoldSpeedGestureDelegate
@@ -184,9 +198,16 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other 
     if (KyoTokNativeLongPressSpeedActive) return;
 
     if (gr.state == UIGestureRecognizerStateBegan) {
+        self.holdOrigin = [gr locationInView:self.hostView];
+        KyoTokCapturePreHoldRate();
         UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
         [h impactOccurred];
         KyoTokApplyHoldSpeed(YES);
+    } else if (gr.state == UIGestureRecognizerStateChanged) {
+        CGPoint current = [gr locationInView:self.hostView];
+        if (hypot(current.x - self.holdOrigin.x, current.y - self.holdOrigin.y) > gr.allowableMovement) {
+            KyoTokApplyHoldSpeed(NO);
+        }
     } else if (gr.state == UIGestureRecognizerStateEnded ||
                gr.state == UIGestureRecognizerStateCancelled ||
                gr.state == UIGestureRecognizerStateFailed) {
@@ -243,6 +264,7 @@ static BOOL KyoTokShouldIgnoreBackgroundPause(void) {
 }
 
 void KyoTokHandleAppWillResignActive(void) {
+    KyoTokCancelHoldSpeed();
     if (![KyoTokSettings boolForKey:@"background_play"]) return;
     if (!KyoTokAppIsBackgrounding) {
         KyoTokWasPlayingBeforeBackground = KyoTokLastKnownPlaying || KyoTokHasActivePlayingPlayer();
@@ -408,13 +430,6 @@ void KyoTokApplyLivePlaybackRate(void) {
         return NO;
     }
     return %orig(arg);
-}
-
-- (BOOL)canAwesomeSplashShow {
-    if ([KyoTokSettings boolForKey:@"adblock"]) {
-        return NO;
-    }
-    return %orig;
 }
 
 %end
@@ -1069,13 +1084,13 @@ void KyoTokApplyLivePlaybackRate(void) {
 
 - (void)play {
     KyoTokWeakAdd(KyoTokActiveOwnWrappers(), self);
-    if (KyoTokLaunchMuteActive && [self respondsToSelector:@selector(setMuted:)]) {
-        [self setMuted:YES];
+    if (KyoTokLaunchMuteActive && [self respondsToSelector:@selector(setMute:)]) {
+        [self setMute:YES];
     }
     %orig;
 }
 
-- (void)setMuted:(BOOL)muted {
+- (void)setMute:(BOOL)muted {
     if (KyoTokLaunchMuteActive && !KyoTokSettingUnmuteNow && !muted) {
         %orig(YES);
         return;
@@ -1615,19 +1630,19 @@ void KyoTokApplyLivePlaybackRate(void) {
 %hook TTKFeedInteractionLongPressSpeedUpManager
 
 - (void)startFastPlayBack {
-    KyoTokNativeLongPressSpeedActive = YES;
+    BOOL enabled = [KyoTokSettings boolForKey:@"hold_speed_enabled"];
+    KyoTokNativeLongPressSpeedActive = enabled;
+    if (enabled) KyoTokCapturePreHoldRate();
     %orig;
-    if ([KyoTokSettings boolForKey:@"hold_speed_enabled"]) {
-        KyoTokApplyHoldSpeed(YES);
-    }
+    if (enabled) KyoTokApplyHoldSpeed(YES);
 }
 
 - (void)startFastPlayBack:(BOOL)arg {
-    KyoTokNativeLongPressSpeedActive = YES;
+    BOOL enabled = [KyoTokSettings boolForKey:@"hold_speed_enabled"];
+    KyoTokNativeLongPressSpeedActive = enabled;
+    if (enabled) KyoTokCapturePreHoldRate();
     %orig(arg);
-    if ([KyoTokSettings boolForKey:@"hold_speed_enabled"]) {
-        KyoTokApplyHoldSpeed(YES);
-    }
+    if (enabled) KyoTokApplyHoldSpeed(YES);
 }
 
 - (void)stopFastPlayBack {
@@ -1644,6 +1659,11 @@ void KyoTokApplyLivePlaybackRate(void) {
     if (KyoTokHoldSpeedActive) {
         KyoTokApplyHoldSpeed(NO);
     }
+}
+
+- (void)iPadStopFastPlayBackWithExpectedPlaybackRate:(double)rate {
+    %orig(KyoTokHoldSpeedActive ? KyoTokPreHoldPlaybackRate : rate);
+    KyoTokCancelHoldSpeed();
 }
 
 - (void)stopFastPlayBack:(BOOL)arg expectedPlaybackRate:(double)rate {
@@ -1664,11 +1684,11 @@ void KyoTokApplyLivePlaybackRate(void) {
 %hook TTKPortraitLongPressSpeedUpPlugin
 
 - (void)startLongPressSpeedup {
-    KyoTokNativeLongPressSpeedActive = YES;
+    BOOL enabled = [KyoTokSettings boolForKey:@"hold_speed_enabled"];
+    KyoTokNativeLongPressSpeedActive = enabled;
+    if (enabled) KyoTokCapturePreHoldRate();
     %orig;
-    if ([KyoTokSettings boolForKey:@"hold_speed_enabled"]) {
-        KyoTokApplyHoldSpeed(YES);
-    }
+    if (enabled) KyoTokApplyHoldSpeed(YES);
 }
 
 - (void)endLongPressSpeedup {

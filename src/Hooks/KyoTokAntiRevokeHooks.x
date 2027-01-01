@@ -164,20 +164,28 @@ static void KyoTokRememberIncomingMessages(id messages) {
     if (![KyoTokSettings boolForKey:@"anti_revoke_dm"] || ![messages isKindOfClass:NSArray.class]) return;
     NSString *account = KyoTokDMAccount();
     if (!account.length) return;
+    KyoTokDMCache *cache = [KyoTokDMCache shared];
+    BOOL archived = NO;
     for (TIMOMessage *message in messages) {
-        if (![message isKindOfClass:%c(TIMOMessage)] || [message recalled] ||
+        if (![message isKindOfClass:%c(TIMOMessage)] ||
             [account isEqualToString:[@([message sender]) stringValue]] || [message sender] <= 0) continue;
         NSString *key = KyoTokDMKey(account, [message serverMessageID]);
         if (!key) continue;
+        if ([message recalled]) {
+            NSString *actor = KyoTokDecimalID([message recallUID]);
+            if (actor.length && ![actor isEqualToString:account] && [cache markDeleted:key]) archived = YES;
+            continue;
+        }
         id content = [message content];
         if ([content isKindOfClass:NSString.class] && [content length] <= 65536 && [content hasPrefix:@"{"]) {
             NSData *json = [content dataUsingEncoding:NSUTF8StringEncoding];
             content = json ? [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL] : nil;
         }
         if ([content isKindOfClass:NSDictionary.class]) {
-            [[KyoTokDMCache shared] rememberText:content[@"text"] key:key];
+            [cache rememberText:content[@"text"] key:key];
         }
     }
+    if (archived) KyoTokRefreshAntiRevokeBadges();
 }
 
 static void KyoTokUpdateDeletedBadge(AWEIMUserMessageCellView *cell) {
@@ -185,7 +193,9 @@ static void KyoTokUpdateDeletedBadge(AWEIMUserMessageCellView *cell) {
     UILabel *badge = objc_getAssociatedObject(cell, KyoTokDeletedBadgeKey);
     badge.hidden = YES;
     if (!cell.window || ![KyoTokSettings boolForKey:@"anti_revoke_dm"]) return;
-    AWEIMMessage *message = [[cell userCellViewModel] getUnderlyingMessage];
+    id model = [cell userCellViewModel];
+    if (![model respondsToSelector:@selector(getUnderlyingMessage)]) return;
+    AWEIMMessage *message = [model getUnderlyingMessage];
     NSString *key = KyoTokIncomingMessageKey(message);
     if (![[KyoTokDMCache shared] deletedText:key].length) return;
     UIView *bubble = [cell mainBubbleView];
@@ -381,6 +391,7 @@ void KyoTokPresentSavedDMs(UIViewController *presenter) {
     %orig;
     UILabel *badge = objc_getAssociatedObject(self, KyoTokDeletedBadgeKey);
     badge.hidden = YES;
+    badge.text = nil;
 }
 
 %end

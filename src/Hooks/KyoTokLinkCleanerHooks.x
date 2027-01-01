@@ -2,6 +2,11 @@
 #import "KyoTokHooksPrivate.h"
 
 static __thread BOOL KyoTokLinkCleanInProgress = NO;
+static NSString *const KyoTokCopyPostURLKey = @"app.kyotok.copy-post-url";
+
+@interface AWECopyLinkShareChannel : NSObject
+- (AWEShareContext *)context;
+@end
 
 static NSSet<NSString *> *KyoTokTrackingParamNames(void) {
     static NSSet<NSString *> *params;
@@ -63,9 +68,28 @@ static BOOL KyoTokIsTikTokShareHost(NSString *host) {
            [lower hasSuffix:@".musical.ly"];
 }
 
+static BOOL KyoTokIsShortPostLink(NSURL *url) {
+    NSString *host = url.host.lowercaseString;
+    return [host isEqualToString:@"vm.tiktok.com"] || [host isEqualToString:@"vt.tiktok.com"] ||
+        [url.path hasPrefix:@"/t/"];
+}
+
+static BOOL KyoTokIsShareLink(NSURL *url) {
+    NSString *scheme = url.scheme.lowercaseString;
+    if ((![scheme isEqualToString:@"https"] && ![scheme isEqualToString:@"http"]) ||
+        url.user || url.password || !KyoTokIsTikTokShareHost(url.host)) return NO;
+    NSString *path = url.path;
+    return KyoTokIsShortPostLink(url) || [path hasPrefix:@"/@"] ||
+        [path hasPrefix:@"/video/"] || [path hasPrefix:@"/photo/"] ||
+        [path hasPrefix:@"/music/"] || [path hasPrefix:@"/tag/"] ||
+        [path hasPrefix:@"/share/"];
+}
+
 NSURL *KyoTokCleanTikTokURL(NSURL *url) {
     if (![url isKindOfClass:[NSURL class]]) return url;
-    if (!KyoTokIsTikTokShareHost(url.host)) return url;
+    if (!KyoTokIsShareLink(url)) return url;
+    NSURL *canonical = NSThread.currentThread.threadDictionary[KyoTokCopyPostURLKey];
+    if (canonical && KyoTokIsShortPostLink(url)) return canonical;
 
     NSURLComponents *comps = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
     if (!comps || comps.queryItems.count == 0) return url;
@@ -102,9 +126,12 @@ NSString *KyoTokCleanTikTokText(NSString *text) {
         return cleaned.absoluteString ?: text;
     }
 
-    NSError *err = nil;
-    NSDataDetector *detector = [NSDataDetector dataDetectorWithTypes:NSTextCheckingTypeLink error:&err];
-    if (!detector || err) return text;
+    static NSDataDetector *detector;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        detector = [NSDataDetector dataDetectorWithTypes:NSTextCheckingTypeLink error:NULL];
+    });
+    if (!detector) return text;
 
     NSArray<NSTextCheckingResult *> *matches =
         [detector matchesInString:text options:0 range:NSMakeRange(0, text.length)];
@@ -122,6 +149,24 @@ NSString *KyoTokCleanTikTokText(NSString *text) {
         }
     }
     return changed ? [result copy] : text;
+}
+
+static NSArray *KyoTokCleanPasteboardItems(NSArray *items) {
+    if (![items isKindOfClass:NSArray.class]) return items;
+    NSMutableArray *out = [NSMutableArray arrayWithCapacity:items.count];
+    for (id entry in items) {
+        if (![entry isKindOfClass:NSDictionary.class]) {
+            [out addObject:entry];
+            continue;
+        }
+        NSMutableDictionary *item = [entry mutableCopy];
+        [entry enumerateKeysAndObjectsUsingBlock:^(id key, id value, __unused BOOL *stop) {
+            if ([value isKindOfClass:NSString.class]) item[key] = KyoTokCleanTikTokText(value);
+            else if ([value isKindOfClass:NSURL.class]) item[key] = KyoTokCleanTikTokURL(value);
+        }];
+        [out addObject:item];
+    }
+    return out;
 }
 
 %group LinkCleanerHooks
@@ -186,32 +231,29 @@ NSString *KyoTokCleanTikTokText(NSString *text) {
 }
 
 - (void)setItems:(NSArray<NSDictionary<NSString *, id> *> *)items {
-    if (!KyoTokLinkCleanInProgress &&
-        [KyoTokSettings boolForKey:@"clean_share_links"] &&
-        [items isKindOfClass:[NSArray class]]) {
-        KyoTokLinkCleanInProgress = YES;
-        NSMutableArray<NSDictionary<NSString *, id> *> *out = [NSMutableArray arrayWithCapacity:items.count];
-        for (id entry in items) {
-            if (![entry isKindOfClass:[NSDictionary class]]) {
-                [out addObject:entry];
-                continue;
-            }
-            NSMutableDictionary *mut = [(NSDictionary *)entry mutableCopy];
-            for (NSString *k in [(NSDictionary *)entry allKeys]) {
-                id v = mut[k];
-                if ([v isKindOfClass:[NSString class]]) {
-                    mut[k] = KyoTokCleanTikTokText((NSString *)v);
-                } else if ([v isKindOfClass:[NSURL class]]) {
-                    mut[k] = KyoTokCleanTikTokURL((NSURL *)v);
-                }
-            }
-            [out addObject:[mut copy]];
-        }
-        %orig(out);
-        KyoTokLinkCleanInProgress = NO;
+    if (KyoTokLinkCleanInProgress || ![KyoTokSettings boolForKey:@"clean_share_links"]) {
+        %orig(items);
         return;
     }
-    %orig(items);
+    KyoTokLinkCleanInProgress = YES;
+    @try {
+        %orig(KyoTokCleanPasteboardItems(items));
+    } @finally {
+        KyoTokLinkCleanInProgress = NO;
+    }
+}
+
+- (void)setItems:(NSArray<NSDictionary<NSString *, id> *> *)items options:(NSDictionary *)options {
+    if (KyoTokLinkCleanInProgress || ![KyoTokSettings boolForKey:@"clean_share_links"]) {
+        %orig(items, options);
+        return;
+    }
+    KyoTokLinkCleanInProgress = YES;
+    @try {
+        %orig(KyoTokCleanPasteboardItems(items), options);
+    } @finally {
+        KyoTokLinkCleanInProgress = NO;
+    }
 }
 
 %end
@@ -244,6 +286,27 @@ NSString *KyoTokCleanTikTokText(NSString *text) {
 
 %group ShareLinkModelHooks
 
+%hook AWECopyLinkShareChannel
+
+- (BOOL)share {
+    if (![KyoTokSettings boolForKey:@"clean_share_links"]) return %orig;
+    AWEAwemeModel *post = [[self context] aweme];
+    NSString *shareURL = [post shareURL];
+    NSURL *url = [shareURL isKindOfClass:NSString.class] ? [NSURL URLWithString:shareURL] : nil;
+    NSString *itemID = [post itemID];
+    if (!KyoTokIsShareLink(url) || KyoTokIsShortPostLink(url) || !itemID.length ||
+        ![url.path.lastPathComponent isEqualToString:itemID]) return %orig;
+    NSMutableDictionary *thread = NSThread.currentThread.threadDictionary;
+    thread[KyoTokCopyPostURLKey] = KyoTokCleanTikTokURL(url);
+    @try {
+        return %orig;
+    } @finally {
+        [thread removeObjectForKey:KyoTokCopyPostURLKey];
+    }
+}
+
+%end
+
 %hook AWEShareLinkModel
 
 - (NSString *)textForCopy {
@@ -260,6 +323,15 @@ NSString *KyoTokCleanTikTokText(NSString *text) {
         return;
     }
     %orig(text);
+}
+
+- (BOOL)shouldGetPersistentShortURL {
+    if ([KyoTokSettings boolForKey:@"clean_share_links"]) {
+        NSString *text = [self textForCopy];
+        NSURL *url = [text isKindOfClass:NSString.class] ? [NSURL URLWithString:text] : nil;
+        if (KyoTokIsShareLink(url) && !KyoTokIsShortPostLink(url)) return NO;
+    }
+    return %orig;
 }
 
 %end

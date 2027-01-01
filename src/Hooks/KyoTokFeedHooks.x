@@ -4,7 +4,9 @@
 static CFTimeInterval KyoTokLastAutoScrollTime = 0.0;
 static BOOL KyoTokBypassLikeConfirm = NO;
 static BOOL KyoTokBypassFollowConfirm = NO;
-static BOOL KyoTokRepostAlertShowing = NO;
+static __weak UIAlertController *KyoTokRepostAlert;
+static __thread BOOL KyoTokReadingAdTraits;
+static __thread BOOL KyoTokReadingShopTraits;
 
 static id KyoTokExtractAwemeFromFeedItem(id item) {
     if (!item) return nil;
@@ -57,10 +59,14 @@ static BOOL KyoTokModelIsAd(id item) {
             return YES;
         }
     }
-    if ([model respondsToSelector:@selector(canAwesomeSplashShow)] && [model canAwesomeSplashShow]) {
-        return YES;
+    if (![model respondsToSelector:@selector(canAwesomeSplashShow)]) return NO;
+    BOOL readingTraits = KyoTokReadingAdTraits;
+    KyoTokReadingAdTraits = YES;
+    @try {
+        return [model canAwesomeSplashShow];
+    } @finally {
+        KyoTokReadingAdTraits = readingTraits;
     }
-    return NO;
 }
 
 static BOOL KyoTokModelIsLive(id item) {
@@ -121,53 +127,46 @@ static double KyoTokModelVideoDurationSec(AWEAwemeModel *model) {
 static BOOL KyoTokModelMatchesStopWords(AWEAwemeModel *model, NSArray<NSString *> *tokens) {
     if (!model || tokens.count == 0) return NO;
     NSMutableString *haystack = [NSMutableString string];
+    NSMutableSet<NSString *> *hashtags = [NSMutableSet set];
     if ([model respondsToSelector:@selector(descriptionString)]) {
-        NSString *desc = [model descriptionString];
-        if ([desc isKindOfClass:[NSString class]] && desc.length > 0) {
-            [haystack appendString:desc];
-            [haystack appendString:@" "];
+        NSString *caption = [model descriptionString];
+        if ([caption isKindOfClass:NSString.class] && caption.length) {
+            [haystack appendFormat:@"%@ ", caption];
+            static NSRegularExpression *tagPattern;
+            static dispatch_once_t once;
+            dispatch_once(&once, ^{
+                tagPattern = [NSRegularExpression regularExpressionWithPattern:@"(?<![\\p{L}\\p{M}\\p{N}_])#[\\p{L}\\p{M}\\p{N}_]+"
+                                                                       options:0 error:NULL];
+            });
+            [tagPattern enumerateMatchesInString:caption options:0 range:NSMakeRange(0, caption.length)
+                                      usingBlock:^(NSTextCheckingResult *tag, __unused NSMatchingFlags flags, __unused BOOL *stop) {
+                if (tag) [hashtags addObject:[caption substringWithRange:tag.range].lowercaseString];
+            }];
         }
     }
     if ([model respondsToSelector:@selector(challengeList)]) {
         NSArray *challenges = [model challengeList];
-        if ([challenges isKindOfClass:[NSArray class]]) {
-            for (id ch in challenges) {
-                if ([ch respondsToSelector:@selector(challengeName)]) {
-                    NSString *name = [(AWEChallengeModel *)ch challengeName];
-                    if ([name isKindOfClass:[NSString class]] && name.length > 0) {
-                        [haystack appendString:@"#"];
-                        [haystack appendString:name];
-                        [haystack appendString:@" "];
-                    }
-                }
+        if ([challenges isKindOfClass:NSArray.class]) {
+            for (AWEChallengeModel *challenge in challenges) {
+                if (![challenge respondsToSelector:@selector(challengeName)]) continue;
+                NSString *name = [challenge challengeName];
+                if (![name isKindOfClass:NSString.class] || !name.length) continue;
+                NSString *tag = [name hasPrefix:@"#"] ? name : [@"#" stringByAppendingString:name];
+                [hashtags addObject:tag.lowercaseString];
+                [haystack appendFormat:@"%@ ", tag];
             }
         }
     }
     if ([model respondsToSelector:@selector(author)]) {
         AWEUserModel *author = [model author];
-        if ([author respondsToSelector:@selector(nickname)]) {
-            NSString *n = [author nickname];
-            if ([n isKindOfClass:[NSString class]] && n.length > 0) {
-                [haystack appendString:n];
-                [haystack appendString:@" "];
-            }
-        }
-        if ([author respondsToSelector:@selector(uniqueID)]) {
-            NSString *u = [author uniqueID];
-            if ([u isKindOfClass:[NSString class]] && u.length > 0) {
-                [haystack appendString:@"@"];
-                [haystack appendString:u];
-            }
-        }
+        NSString *nickname = [author respondsToSelector:@selector(nickname)] ? [author nickname] : nil;
+        NSString *username = [author respondsToSelector:@selector(uniqueID)] ? [author uniqueID] : nil;
+        if ([nickname isKindOfClass:NSString.class] && nickname.length) [haystack appendFormat:@"%@ ", nickname];
+        if ([username isKindOfClass:NSString.class] && username.length) [haystack appendFormat:@"@%@", username];
     }
-    if (haystack.length == 0) return NO;
-    NSString *lower = haystack.lowercaseString;
+    NSString *lowercase = haystack.lowercaseString;
     for (NSString *token in tokens) {
-        if ([lower containsString:token]) return YES;
-        if ([token hasPrefix:@"#"] && token.length > 1) {
-            NSString *bare = [token substringFromIndex:1];
-            if ([lower containsString:bare]) return YES;
-        }
+        if ([token hasPrefix:@"#"] ? [hashtags containsObject:token] : [lowercase containsString:token]) return YES;
     }
     return NO;
 }
@@ -185,10 +184,17 @@ static BOOL KyoTokModelIsPromoOrSurveyCard(id item) {
         return YES;
     }
     // Filter standalone survey/poll cards that have no real video or photo album content.
-    BOOL hasSurvey = ([model respondsToSelector:@selector(surveyInfo)] && [model surveyInfo] != nil) ||
-                     ([model respondsToSelector:@selector(realSurveyInfo)] && [model realSurveyInfo] != nil) ||
-                     ([model respondsToSelector:@selector(onboardingSurvey)] && [model onboardingSurvey] != nil) ||
-                     ([model respondsToSelector:@selector(personalizedOnboardingSurvey)] && [model personalizedOnboardingSurvey] != nil);
+    BOOL hasSurvey;
+    BOOL readingTraits = KyoTokReadingShopTraits;
+    KyoTokReadingShopTraits = YES;
+    @try {
+        hasSurvey = ([model respondsToSelector:@selector(surveyInfo)] && [model surveyInfo] != nil) ||
+            ([model respondsToSelector:@selector(realSurveyInfo)] && [model realSurveyInfo] != nil) ||
+            ([model respondsToSelector:@selector(onboardingSurvey)] && [model onboardingSurvey] != nil) ||
+            ([model respondsToSelector:@selector(personalizedOnboardingSurvey)] && [model personalizedOnboardingSurvey] != nil);
+    } @finally {
+        KyoTokReadingShopTraits = readingTraits;
+    }
     if (hasSurvey) {
         BOOL hasVideo = ([model respondsToSelector:@selector(video)] && [model video] != nil);
         BOOL hasPhotos = KyoTokModelIsSlideshow(model);
@@ -234,17 +240,34 @@ static BOOL KyoTokAnchorIsShopOrPromo(id anchor) {
 }
 
 static BOOL KyoTokModelHasShopAnchor(id model) {
-    if (!model) return NO;
-    if ([model respondsToSelector:@selector(i18nAnchors)]) {
-        NSArray *anchors = [(AWEAwemeModel *)model i18nAnchors];
-        if ([anchors isKindOfClass:[NSArray class]]) {
-            for (id a in anchors) {
-                if (KyoTokAnchorIsShopOrPromo(a)) return YES;
+    BOOL readingTraits = KyoTokReadingShopTraits;
+    KyoTokReadingShopTraits = YES;
+    @try {
+        if ([model respondsToSelector:@selector(i18nAnchors)]) {
+            NSArray *anchors = [(AWEAwemeModel *)model i18nAnchors];
+            if ([anchors isKindOfClass:NSArray.class]) {
+                for (id anchor in anchors) {
+                    if (KyoTokAnchorIsShopOrPromo(anchor)) return YES;
+                }
             }
         }
+        return ([model respondsToSelector:@selector(productData)] && [model productData] != nil) ||
+            ([model respondsToSelector:@selector(productInfo)] && [model productInfo] != nil);
+    } @finally {
+        KyoTokReadingShopTraits = readingTraits;
     }
-    return ([model respondsToSelector:@selector(productData)] && [model productData] != nil) ||
-           ([model respondsToSelector:@selector(productInfo)] && [model productInfo] != nil);
+}
+
+static const char KyoTokShopHiddenViewKey;
+
+static void KyoTokSetPromoHidden(UIView *view, BOOL hidden) {
+    if (hidden && view && !view.hidden) {
+        objc_setAssociatedObject(view, &KyoTokShopHiddenViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        view.hidden = YES;
+    } else if (!hidden && objc_getAssociatedObject(view, &KyoTokShopHiddenViewKey)) {
+        objc_setAssociatedObject(view, &KyoTokShopHiddenViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        view.hidden = NO;
+    }
 }
 
 id KyoTokFilterFeedArray(id array) {
@@ -263,16 +286,10 @@ id KyoTokFilterFeedArray(id array) {
     NSArray *source = (NSArray *)array;
     if (source.count == 0) return array;
 
-    NSMutableArray *nonAdItems = [NSMutableArray arrayWithCapacity:source.count];
     NSMutableArray *filtered = [NSMutableArray arrayWithCapacity:source.count];
-    NSUInteger removedAds = 0;
 
     for (id item in source) {
-        if (blockAds && KyoTokModelIsAd(item)) {
-            removedAds++;
-            continue;
-        }
-        [nonAdItems addObject:item];
+        if (blockAds && KyoTokModelIsAd(item)) continue;
 
         if (blockLive && KyoTokModelIsLive(item)) continue;
         if (hideShopPromo && KyoTokModelIsPromoOrSurveyCard(item)) continue;
@@ -281,7 +298,7 @@ id KyoTokFilterFeedArray(id array) {
             if (hideSlideshows && KyoTokModelIsSlideshow(aweme)) continue;
             if (maxDurSec > 0) {
                 double dur = KyoTokModelVideoDurationSec(aweme);
-                if (dur > (double)maxDurSec + 0.5) continue;
+                if (dur > (double)maxDurSec) continue;
             }
             if (stopTokens.count > 0 && KyoTokModelMatchesStopWords(aweme, stopTokens)) continue;
         }
@@ -289,18 +306,6 @@ id KyoTokFilterFeedArray(id array) {
     }
 
     if (filtered.count == source.count) {
-        return array;
-    }
-    if (filtered.count == 0) {
-        // Drop pure-ad cold-launch/TopView preload batches completely so the 1st ad never leaks.
-        if (blockAds && removedAds == source.count) {
-            return [array isKindOfClass:[NSMutableArray class]] ? [NSMutableArray array] : @[];
-        }
-        // Safe fallback: never deadlock the feed on an empty page when custom filters match everything,
-        // while still keeping ads stripped!
-        if (nonAdItems.count > 0 && nonAdItems.count < source.count) {
-            return [array isKindOfClass:[NSMutableArray class]] ? nonAdItems : [nonAdItems copy];
-        }
         return array;
     }
     if ([array isKindOfClass:[NSMutableArray class]]) {
@@ -435,32 +440,36 @@ static void KyoTokPresentFollowConfirmation(NSString *authorName, void (^onConfi
     [presenter presentViewController:alert animated:YES completion:nil];
 }
 
-static void KyoTokPresentRepostConfirmation(void (^onConfirm)(void)) {
-    if (KyoTokRepostAlertShowing) return;
-    UIViewController *presenter = KyoTokTopHostViewController();
-    if (!presenter) {
-        if (onConfirm) onConfirm();
+static void KyoTokCancelRepost(TTKUpvoteDataControllerPublishModel *model) {
+    void (^completion)(NSError *) = [model completion];
+    if (completion) completion([NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]);
+}
+
+static void KyoTokPresentRepostConfirmation(TTKUpvoteDataControllerPublishModel *model, dispatch_block_t publish) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ KyoTokPresentRepostConfirmation(model, publish); });
         return;
     }
-    KyoTokRepostAlertShowing = YES;
+    UIViewController *presenter = KyoTokTopHostViewController();
+    if (KyoTokRepostAlert || !presenter.viewIfLoaded.window || presenter.presentedViewController ||
+        [presenter isKindOfClass:UIAlertController.class]) {
+        KyoTokCancelRepost(model);
+        return;
+    }
     UIAlertController *alert =
         [UIAlertController alertControllerWithTitle:KyoTokL(@"Репостнуть видео?", @"Repost this video?")
-                                            message:nil
-                                     preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Отмена", @"Cancel")
-                                              style:UIAlertActionStyleCancel
-                                            handler:^(UIAlertAction *action) {
-        KyoTokRepostAlertShowing = NO;
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Репост", @"Repost")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        KyoTokRepostAlertShowing = NO;
+                                            message:nil preferredStyle:UIAlertControllerStyleAlert];
+    KyoTokRepostAlert = alert;
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokTr(@"Отмена") style:UIAlertActionStyleCancel
+                                           handler:^(__unused UIAlertAction *action) { KyoTokCancelRepost(model); }]];
+    [alert addAction:[UIAlertAction actionWithTitle:KyoTokL(@"Репост", @"Repost") style:UIAlertActionStyleDefault
+                                           handler:^(__unused UIAlertAction *action) {
+        BOOL previous = KyoTokBypassRepostConfirm;
         KyoTokBypassRepostConfirm = YES;
         @try {
-            if (onConfirm) onConfirm();
+            publish();
         } @finally {
-            KyoTokBypassRepostConfirm = NO;
+            KyoTokBypassRepostConfirm = previous;
         }
     }]];
     [presenter presentViewController:alert animated:YES completion:nil];
@@ -1184,6 +1193,11 @@ void KyoTokRefreshActiveVideoButtons(void) {
         [self respondsToSelector:@selector(hideInteractionViews:)]) {
         [self hideInteractionViews:YES];
     }
+}
+
+- (void)containerDidEndDisplaying {
+    KyoTokCancelHoldSpeed();
+    %orig;
 }
 
 - (void)hideInteractionViews:(BOOL)hide {
@@ -2004,85 +2018,58 @@ static void KyoTokFinishLikeHelper(TTKLikeAnimationHelper *helper, UIView *candi
 
 %end
 
-#pragma mark - Confirm Repost Hooks (Respects KyoTokBypassRepostConfirm for auto_repost_own)
+#pragma mark - Confirm Repost at Publish
 
-%hook TTKPlayInteractionUpvoteElement
+static const char KyoTokConfirmedRepostKey;
 
-- (void)buttonClicked {
-    if (KyoTokBypassRepostConfirm || ![KyoTokSettings boolForKey:@"confirm_repost"]) {
-        %orig;
+%hook TTKUpvoteDataController
+
+- (void)publishUpvoteWithModel:(TTKUpvoteDataControllerPublishModel *)model {
+    BOOL approved = [objc_getAssociatedObject(model, &KyoTokConfirmedRepostKey) boolValue];
+    if (approved) objc_setAssociatedObject(model, &KyoTokConfirmedRepostKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (approved || KyoTokBypassRepostConfirm || ![KyoTokSettings boolForKey:@"confirm_repost"] ||
+        ![[model awemeModel] itemID].length || [model isAddText]) {
+        %orig(model);
         return;
     }
-    if ([self respondsToSelector:@selector(isOn)] && [self isOn]) {
-        %orig;
-        return;
-    }
-    __weak typeof(self) weakSelf = self;
-    KyoTokPresentRepostConfirmation(^{
-        TTKPlayInteractionUpvoteElement *strongSelf = weakSelf;
-        if (strongSelf) [strongSelf buttonClicked];
-    });
-}
-
-%end
-
-%hook TTKPlayInteractionUpvoteManager
-
-- (void)onUpvoteButtonClicked {
-    if (KyoTokBypassRepostConfirm || ![KyoTokSettings boolForKey:@"confirm_repost"]) {
-        %orig;
-        return;
-    }
-    if ([self respondsToSelector:@selector(upvoteDataController)]) {
-        id dc = [self upvoteDataController];
-        if (([dc respondsToSelector:@selector(haveMyUpvote)] && [(TTKUpvoteDataController *)dc haveMyUpvote]) ||
-            ([dc respondsToSelector:@selector(haveMyVideoRepost)] && [(TTKUpvoteDataController *)dc haveMyVideoRepost])) {
-            %orig;
-            return;
+    NSString *itemID = [[[model awemeModel] itemID] copy];
+    KyoTokPresentRepostConfirmation(model, ^{
+        if ([itemID isEqualToString:[self awemeId]] && [itemID isEqualToString:[[model awemeModel] itemID]]) {
+            [self publishUpvoteWithModel:model];
+        } else {
+            KyoTokCancelRepost(model);
         }
-    }
-    __weak typeof(self) weakSelf = self;
-    KyoTokPresentRepostConfirmation(^{
-        TTKPlayInteractionUpvoteManager *strongSelf = weakSelf;
-        if (strongSelf) [strongSelf onUpvoteButtonClicked];
     });
 }
 
 %end
 
-%hook TTKLongPressLikeRepostManager
+%hook TTKRepostPublisher
 
-- (void)handleLongPressWithGestureRecognizer:(UIGestureRecognizer *)gesture model:(id)model {
-    if (KyoTokBypassRepostConfirm || ![KyoTokSettings boolForKey:@"confirm_repost"]) {
-        %orig(gesture, model);
+- (void)publishWithModel:(id)model {
+    if (![model isKindOfClass:%c(TTKUpvoteDataControllerPublishModel)]) {
+        %orig(model);
         return;
     }
-    if (gesture.state != UIGestureRecognizerStateBegan) {
-        return;
-    }
-    if ([model respondsToSelector:@selector(upvoteInfo)]) {
-        TTKUpvoteInfo *info = [(AWEAwemeModel *)model upvoteInfo];
-        if (info && [info respondsToSelector:@selector(userUpvoted)] && [info userUpvoted]) {
-            %orig(gesture, model);
-            return;
+    TTKUpvoteDataControllerPublishModel *post = model;
+    if (KyoTokBypassRepostConfirm || ![KyoTokSettings boolForKey:@"confirm_repost"] || ![[post awemeModel] itemID].length ||
+        [post isAddText]) {
+        if (KyoTokBypassRepostConfirm) {
+            objc_setAssociatedObject(post, &KyoTokConfirmedRepostKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
+        %orig(model);
+        return;
     }
-    __weak typeof(self) weakSelf = self;
-    KyoTokPresentRepostConfirmation(^{
-        TTKLongPressLikeRepostManager *strongSelf = weakSelf;
-        if (strongSelf) [strongSelf handleLongPressWithGestureRecognizer:gesture model:model];
-    });
+    KyoTokPresentRepostConfirmation(post, ^{ [self publishWithModel:post]; });
 }
 
 %end
-
-#pragma mark - Hide TikTok Shop / Carts / Promo / Surveys Hooks
 
 %hook AWEAwemeModel
 
 - (NSArray *)i18nAnchors {
     NSArray *orig = %orig;
-    if (![KyoTokSettings boolForKey:@"hide_shop_promo"] || ![orig isKindOfClass:[NSArray class]] || orig.count == 0) {
+    if (KyoTokReadingShopTraits || ![KyoTokSettings boolForKey:@"hide_shop_promo"] || ![orig isKindOfClass:[NSArray class]] || orig.count == 0) {
         return orig;
     }
     NSMutableArray *kept = [NSMutableArray arrayWithCapacity:orig.count];
@@ -2095,57 +2082,62 @@ static void KyoTokFinishLikeHelper(TTKLikeAnimationHelper *helper, UIView *candi
 }
 
 - (id)productData {
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
+    if (!KyoTokReadingShopTraits && [KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
     return %orig;
 }
 
 - (id)productInfo {
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
+    if (!KyoTokReadingShopTraits && [KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
     return %orig;
 }
 
 - (id)ecPromotionDealInfo {
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
+    if (!KyoTokReadingShopTraits && [KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
     return %orig;
 }
 
 - (id)ecContentSellingPoint {
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
+    if (!KyoTokReadingShopTraits && [KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
     return %orig;
 }
 
 - (id)ecImageProductListMap {
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
+    if (!KyoTokReadingShopTraits && [KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
     return %orig;
 }
 
 - (id)promoteTagInfo {
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
+    if (!KyoTokReadingShopTraits && [KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
     return %orig;
 }
 
 - (id)boostTagInfo {
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
+    if (!KyoTokReadingShopTraits && [KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
     return %orig;
 }
 
 - (id)surveyInfo {
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
+    if (!KyoTokReadingShopTraits && [KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
     return %orig;
 }
 
 - (id)realSurveyInfo {
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
+    if (!KyoTokReadingShopTraits && [KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
     return %orig;
 }
 
 - (id)onboardingSurvey {
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
+    if (!KyoTokReadingShopTraits && [KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
     return %orig;
 }
 
 - (id)personalizedOnboardingSurvey {
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
+    if (!KyoTokReadingShopTraits && [KyoTokSettings boolForKey:@"hide_shop_promo"]) return nil;
+    return %orig;
+}
+
+- (BOOL)canAwesomeSplashShow {
+    if (!KyoTokReadingAdTraits && [KyoTokSettings boolForKey:@"adblock"]) return NO;
     return %orig;
 }
 
@@ -2159,13 +2151,12 @@ static void KyoTokFinishLikeHelper(TTKLikeAnimationHelper *helper, UIView *candi
     } else {
         [KyoTokElementModelMap() removeObjectForKey:self];
     }
+    BOOL hasView = [self respondsToSelector:@selector(viewIfLoaded)];
+    if (hasView) KyoTokSetPromoHidden([self viewIfLoaded], NO);
     %orig(model);
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"] && model) {
+    if (hasView && [KyoTokSettings boolForKey:@"hide_shop_promo"] && KyoTokModelHasShopAnchor(model)) {
         NSArray *anchors = [model respondsToSelector:@selector(i18nAnchors)] ? [(AWEAwemeModel *)model i18nAnchors] : nil;
-        if ((anchors.count == 0 && KyoTokModelHasShopAnchor(model)) &&
-            [self respondsToSelector:@selector(viewIfLoaded)]) {
-            [self viewIfLoaded].hidden = YES;
-        }
+        KyoTokSetPromoHidden([self viewIfLoaded], anchors.count == 0);
     }
 }
 
@@ -2202,18 +2193,16 @@ static void KyoTokFinishLikeHelper(TTKLikeAnimationHelper *helper, UIView *candi
 
 - (void)updateWithModel:(id)model {
     %orig(model);
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) {
-        if ([self respondsToSelector:@selector(viewIfLoaded)]) [self viewIfLoaded].hidden = YES;
-        if ([self respondsToSelector:@selector(addProductButton)]) [self addProductButton].hidden = YES;
-    }
+    BOOL hide = [KyoTokSettings boolForKey:@"hide_shop_promo"];
+    if ([self respondsToSelector:@selector(viewIfLoaded)]) KyoTokSetPromoHidden([self viewIfLoaded], hide);
+    if ([self respondsToSelector:@selector(addProductButton)]) KyoTokSetPromoHidden([self addProductButton], hide);
 }
 
 - (void)containerDidFullyDisplayWithReason:(NSInteger)reason {
     %orig(reason);
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) {
-        if ([self respondsToSelector:@selector(viewIfLoaded)]) [self viewIfLoaded].hidden = YES;
-        if ([self respondsToSelector:@selector(addProductButton)]) [self addProductButton].hidden = YES;
-    }
+    BOOL hide = [KyoTokSettings boolForKey:@"hide_shop_promo"];
+    if ([self respondsToSelector:@selector(viewIfLoaded)]) KyoTokSetPromoHidden([self viewIfLoaded], hide);
+    if ([self respondsToSelector:@selector(addProductButton)]) KyoTokSetPromoHidden([self addProductButton], hide);
 }
 
 %end
@@ -2237,10 +2226,9 @@ static void KyoTokFinishLikeHelper(TTKLikeAnimationHelper *helper, UIView *candi
 
 - (void)updateWithModel:(id)model {
     %orig(model);
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) {
-        if ([self respondsToSelector:@selector(viewIfLoaded)]) [self viewIfLoaded].hidden = YES;
-        if ([self respondsToSelector:@selector(productTileView)]) [self productTileView].hidden = YES;
-    }
+    BOOL hide = [KyoTokSettings boolForKey:@"hide_shop_promo"];
+    if ([self respondsToSelector:@selector(viewIfLoaded)]) KyoTokSetPromoHidden([self viewIfLoaded], hide);
+    if ([self respondsToSelector:@selector(productTileView)]) KyoTokSetPromoHidden([self productTileView], hide);
 }
 
 %end
@@ -2249,10 +2237,9 @@ static void KyoTokFinishLikeHelper(TTKLikeAnimationHelper *helper, UIView *candi
 
 - (void)updateWithModel:(id)model {
     %orig(model);
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) {
-        if ([self respondsToSelector:@selector(viewIfLoaded)]) [self viewIfLoaded].hidden = YES;
-        if ([self respondsToSelector:@selector(promotedLabel)]) [self promotedLabel].hidden = YES;
-    }
+    BOOL hide = [KyoTokSettings boolForKey:@"hide_shop_promo"];
+    if ([self respondsToSelector:@selector(viewIfLoaded)]) KyoTokSetPromoHidden([self viewIfLoaded], hide);
+    if ([self respondsToSelector:@selector(promotedLabel)]) KyoTokSetPromoHidden([self promotedLabel], hide);
 }
 
 %end
@@ -2261,18 +2248,16 @@ static void KyoTokFinishLikeHelper(TTKLikeAnimationHelper *helper, UIView *candi
 
 - (void)updateWithModel:(id)model {
     %orig(model);
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) {
-        if ([self respondsToSelector:@selector(viewIfLoaded)]) [self viewIfLoaded].hidden = YES;
-        if ([self respondsToSelector:@selector(tagView)]) [self tagView].hidden = YES;
-    }
+    BOOL hide = [KyoTokSettings boolForKey:@"hide_shop_promo"];
+    if ([self respondsToSelector:@selector(viewIfLoaded)]) KyoTokSetPromoHidden([self viewIfLoaded], hide);
+    if ([self respondsToSelector:@selector(tagView)]) KyoTokSetPromoHidden([self tagView], hide);
 }
 
 - (void)containerWillDisplay {
     %orig;
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) {
-        if ([self respondsToSelector:@selector(viewIfLoaded)]) [self viewIfLoaded].hidden = YES;
-        if ([self respondsToSelector:@selector(tagView)]) [self tagView].hidden = YES;
-    }
+    BOOL hide = [KyoTokSettings boolForKey:@"hide_shop_promo"];
+    if ([self respondsToSelector:@selector(viewIfLoaded)]) KyoTokSetPromoHidden([self viewIfLoaded], hide);
+    if ([self respondsToSelector:@selector(tagView)]) KyoTokSetPromoHidden([self tagView], hide);
 }
 
 %end
@@ -2281,8 +2266,8 @@ static void KyoTokFinishLikeHelper(TTKLikeAnimationHelper *helper, UIView *candi
 
 - (void)updateWithModel:(id)model {
     %orig(model);
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"] && [self respondsToSelector:@selector(viewIfLoaded)]) {
-        [self viewIfLoaded].hidden = YES;
+    if ([self respondsToSelector:@selector(viewIfLoaded)]) {
+        KyoTokSetPromoHidden([self viewIfLoaded], [KyoTokSettings boolForKey:@"hide_shop_promo"]);
     }
 }
 
@@ -2329,9 +2314,9 @@ static void KyoTokFinishLikeHelper(TTKLikeAnimationHelper *helper, UIView *candi
     %orig(displaying);
 }
 
-- (void)showPopup {
+- (void)showForcingCellInView:(UIView *)view {
     if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) return;
-    %orig;
+    %orig(view);
 }
 
 %end
@@ -2350,14 +2335,22 @@ static void KyoTokFinishLikeHelper(TTKLikeAnimationHelper *helper, UIView *candi
 
 %end
 
+%hook TTKMallTabRelatedUserInfo
+
+- (BOOL)enableMallTab {
+    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) return NO;
+    return %orig;
+}
+
+%end
+
 %hook TTKFeedSurveyElement
 
 - (void)updateWithModel:(id)model {
     %orig(model);
-    if ([KyoTokSettings boolForKey:@"hide_shop_promo"]) {
-        if ([self respondsToSelector:@selector(viewIfLoaded)]) [self viewIfLoaded].hidden = YES;
-        if ([self respondsToSelector:@selector(surveyContainerView)]) [self surveyContainerView].hidden = YES;
-    }
+    BOOL hide = [KyoTokSettings boolForKey:@"hide_shop_promo"];
+    if ([self respondsToSelector:@selector(viewIfLoaded)]) KyoTokSetPromoHidden([self viewIfLoaded], hide);
+    if ([self respondsToSelector:@selector(surveyContainerView)]) KyoTokSetPromoHidden([self surveyContainerView], hide);
 }
 
 %end

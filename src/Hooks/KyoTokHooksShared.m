@@ -423,6 +423,9 @@ void KyoTokHandleSettingChanged(NSString *changed) {
     }
     KyoTokApplyLiveVisualSettings();
     if (!changed.length) return;
+    if (restored || [changed isEqualToString:@"__reset__"] || [changed isEqualToString:@"hold_speed_enabled"]) {
+        KyoTokCancelHoldSpeed();
+    }
     if (restored) {
         KyoTokApplyLivePlaybackRate();
         KyoTokApplyLiveVideoEngineSettings();
@@ -453,6 +456,7 @@ void KyoTokHandleSettingChanged(NSString *changed) {
                [changed isEqualToString:@"hide_slideshows"] ||
                [changed isEqualToString:@"__reset__"]) {
         if ([changed isEqualToString:@"__reset__"]) {
+            KyoTokDisarmLaunchMute(NO);
             KyoTokApplyLivePlaybackRate();
             KyoTokApplyLiveVideoEngineSettings();
             KyoTokApplyLiveNickGradients();

@@ -2148,6 +2148,9 @@ static void KyoTokInvalidateSettingsCaches(void) {
 
 const NSUInteger KyoTokSettingsBackupMaxBytes = 128 * 1024;
 
+// This toggle lives in the feed filters card outside the quick-settings catalog.
+static NSString *const KyoTokHideSlideshowsBackupKey = @"hide_slideshows";
+
 typedef id (^KyoTokBackupValidator)(id value);
 
 static BOOL KyoTokBackupBoolean(id value) {
@@ -2183,7 +2186,8 @@ static NSDictionary<NSString *, KyoTokBackupValidator> *KyoTokBackupRules(void) 
             KyoTokValuesDefaultsKey: ^id(id value) {
                 if (![value isKindOfClass:NSDictionary.class]) return nil;
                 for (id key in value) {
-                    if (![key isKindOfClass:NSString.class] || ![KyoTokSettings itemForID:key] || !KyoTokBackupBoolean(value[key])) return nil;
+                    if (![key isKindOfClass:NSString.class] || !KyoTokBackupBoolean(value[key])) return nil;
+                    if (![KyoTokSettings itemForID:key] && ![key isEqualToString:KyoTokHideSlideshowsBackupKey]) return nil;
                 }
                 if ([value[@"liquid_glass_tabbar"] boolValue] && [value[@"tabbar_matte_blur"] boolValue]) return nil;
                 return value;
@@ -2266,6 +2270,7 @@ static NSError *KyoTokBackupError(NSString *message) {
         }
         NSMutableDictionary *toggles = [NSMutableDictionary dictionary];
         for (KyoTokSettingItem *item in [self allItems]) toggles[item.identifier] = @([self boolForKey:item.identifier]);
+        toggles[KyoTokHideSlideshowsBackupKey] = @([self boolForKey:KyoTokHideSlideshowsBackupKey]);
         values[KyoTokValuesDefaultsKey] = toggles;
     }
     NSData *data = [NSJSONSerialization dataWithJSONObject:@{ @"format": @"KyoTok Settings", @"version": @1, @"settings": values }

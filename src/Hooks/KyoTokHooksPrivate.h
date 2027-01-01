@@ -110,6 +110,7 @@
 - (BOOL)isCampaignShareCard;
 - (BOOL)isUserRecommendBigCard;
 - (id)revealStoryPromoCardInfo;
+- (NSString *)shareURL;
 @end
 
 @interface AWEAwesomeSplashManager : NSObject
@@ -404,7 +405,7 @@
 @interface IESOwnPlayerWrapper : NSObject
 - (void)play;
 - (void)pause;
-- (void)setMuted:(BOOL)muted;
+- (void)setMute:(BOOL)muted;
 - (NSInteger)scalingMode;
 - (void)setScalingMode:(NSInteger)mode;
 @end
@@ -980,6 +981,7 @@
 @end
 
 @interface TTKUpvoteDataControllerPublishModel : NSObject
+- (BOOL)isAddText;
 - (id)upvote;
 - (void)setUpvote:(id)upvote;
 - (AWEAwemeModel *)awemeModel;
@@ -993,6 +995,7 @@
 @end
 
 @interface TTKUpvoteDataController : NSObject
+- (NSString *)awemeId;
 + (instancetype)findCacheDataControllerWithAwemeId:(NSString *)awemeID;
 + (instancetype)dataControllerWithAwemeId:(NSString *)awemeID;
 - (BOOL)haveMyUpvote;
@@ -1489,6 +1492,7 @@ FOUNDATION_EXTERN void KyoTokApplyLiveVideoEngineSettings(void);
 FOUNDATION_EXTERN void KyoTokApplyLivePlaybackRate(void);
 FOUNDATION_EXTERN BOOL KyoTokIsLaunchMuteActive(void);
 FOUNDATION_EXTERN void KyoTokDisarmLaunchMute(BOOL showToast);
+FOUNDATION_EXTERN void KyoTokCancelHoldSpeed(void);
 FOUNDATION_EXTERN void KyoTokInstallHoldSpeedGestureOnFeedVC(AWEAwemeBaseViewController *vc);
 
 FOUNDATION_EXTERN void KyoTokApplyRoundedCoverToCell(UICollectionViewCell *cell, BOOL rounded);
